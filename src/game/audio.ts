@@ -43,9 +43,9 @@ export const STATIONS: Station[] = [
 
 const mtof = (m: number) => 440 * Math.pow(2, (m - 69) / 12);
 
-import clearance from "./radio/tower.mp3?inline";
-import airborne from "./radio/airborne.mp3?inline";
-import alert from "./radio/patrol.mp3?inline";
+const clearance = "/radio/tower.mp3";
+const airborne = "/radio/airborne.mp3";
+const alert = "/radio/patrol.mp3";
 export const CALLS={clearance:{src:clearance,line:"Whisker Tower to Sunflower Seven. The wind is light. Milo, you are cleared for takeoff."},airborne:{src:airborne,line:"Sunflower Seven is airborne. Give the village a wave for us."},alert:{src:alert,line:"Red alert, Sunflower Seven. Clockwork patrol is airborne. Watch the farm approach."}};
 export class AudioEngine {
   ctx: AudioContext | null = null;
@@ -474,6 +474,86 @@ export class AudioEngine {
     const t = this.ctx.currentTime;
     this.tone("square", 410, 405, t, 0.22, vol * 0.5);
     this.tone("square", 520, 515, t, 0.22, vol * 0.5);
+  }
+
+  // ---------------------------------------------------------------- WAR SFX
+  boom(vol = 0.6, big = false) {
+    if (!this.ctx) return;
+    const t = this.ctx.currentTime;
+    this.noiseHit(t, big ? 1.5 : 0.8, big ? 260 : 520, "lowpass", 0.75 * vol, this.sfxGain);
+    this.noiseHit(t + 0.02, 0.35, 1800, "bandpass", 0.25 * vol, this.sfxGain);
+    this.tone("sine", big ? 90 : 130, 32, t, big ? 1.1 : 0.6, 0.7 * vol);
+  }
+  thunder() {
+    if (!this.ctx) return;
+    const t = this.ctx.currentTime + 0.4;
+    this.noiseHit(t, 2.4, 160, "lowpass", 0.8, this.sfxGain);
+    this.tone("sine", 70, 28, t, 1.8, 0.5);
+  }
+  gun(vol = 0.2) {
+    if (!this.ctx) return;
+    const t = this.ctx.currentTime;
+    this.noiseHit(t, 0.05, 2400, "bandpass", 0.22 * vol, this.sfxGain);
+    this.tone("square", 220, 90, t, 0.05, 0.08 * vol);
+  }
+  flakCue(vol = 0.3) {
+    if (!this.ctx) return;
+    const t = this.ctx.currentTime;
+    this.noiseHit(t, 0.12, 900, "bandpass", 0.35 * vol, this.sfxGain);
+    this.tone("sawtooth", 180, 60, t, 0.1, 0.12 * vol);
+  }
+  zap(vol = 0.3) {
+    if (!this.ctx) return;
+    const t = this.ctx.currentTime;
+    this.tone("sawtooth", 1500, 200, t, 0.18, 0.18 * vol);
+    this.noiseHit(t, 0.15, 3800, "highpass", 0.2 * vol, this.sfxGain);
+  }
+  /** Radar contact ping. level 0 = new contact, 1 = threat, 2 = missile / boss alarm. */
+  radarPing(level = 0) {
+    if (!this.ctx) return;
+    const t = this.ctx.currentTime;
+    if (level === 0) {
+      this.tone("sine", 1320, 1320, t, 0.16, 0.1);
+      this.tone("sine", 1980, 1980, t + 0.09, 0.2, 0.07);
+    } else if (level === 1) {
+      this.tone("triangle", 880, 880, t, 0.12, 0.13);
+      this.tone("triangle", 880, 880, t + 0.17, 0.12, 0.13);
+    } else {
+      for (let i = 0; i < 3; i++) this.tone("square", 1180, 1180, t + i * 0.13, 0.09, 0.1);
+    }
+  }
+  whistle(vol = 0.2) {
+    if (!this.ctx) return;
+    this.tone("sine", 1500, 380, this.ctx.currentTime, 1.1, 0.12 * vol);
+  }
+  powerup() {
+    if (!this.ctx) return;
+    const t = this.ctx.currentTime;
+    [76, 80, 83, 88, 92].forEach((m, i) => this.tone("square", mtof(m), mtof(m), t + i * 0.055, 0.2, 0.07));
+  }
+  alarm() {
+    if (!this.ctx) return;
+    const t = this.ctx.currentTime;
+    for (let i = 0; i < 3; i++) this.tone("sawtooth", 620, 420, t + i * 0.42, 0.38, 0.12);
+  }
+  hurt() {
+    if (!this.ctx) return;
+    const t = this.ctx.currentTime;
+    this.noiseHit(t, 0.25, 700, "lowpass", 0.5, this.sfxGain);
+    this.tone("square", 180, 70, t, 0.2, 0.18);
+  }
+  coin() {
+    if (!this.ctx) return;
+    const t = this.ctx.currentTime;
+    this.tone("square", 1318, 1318, t, 0.06, 0.07);
+    this.tone("square", 1760, 1760, t + 0.06, 0.14, 0.07);
+  }
+  build() {
+    if (!this.ctx) return;
+    const t = this.ctx.currentTime;
+    this.noiseHit(t, 0.1, 500, "lowpass", 0.5, this.sfxGain);
+    this.tone("triangle", 160, 120, t + 0.1, 0.12, 0.3);
+    this.tone("triangle", 420, 840, t + 0.24, 0.25, 0.14);
   }
 
   dispose() {

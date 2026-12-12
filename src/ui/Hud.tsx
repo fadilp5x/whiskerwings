@@ -90,7 +90,7 @@ export function Hud({
     <div className="pointer-events-none fixed inset-0 z-20 select-none">
       {/* top-left stats */}
       <div className="hud-scores absolute left-4 top-4 flex flex-col gap-2">
-        {h.activity === "flight" ? (
+        {h.activity === "war" ? null : h.activity === "flight" ? (
           <>
             <div className="chip text-lg">
               <span>⭐</span>
@@ -192,7 +192,7 @@ export function Hud({
           aria-label="Target locked"
         />
       )}
-      {h.activity === "patrol" && !h.result && (
+      {(h.activity === "patrol" || h.activity === "war") && !h.result && (
         <div className="reticle">＋</div>
       )}
       {h.tower && (

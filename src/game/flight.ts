@@ -56,6 +56,7 @@ export class Flight {
   rollRate = 0;
   yawRate = 0;
   assist = true;
+  thrustMul = 1;
   grounded = true;
   onWater = false;
   onRunway = false;
@@ -184,7 +185,7 @@ export class Flight {
     if (this.assist && up.y > 0.1 && Math.abs(fwd.y) < 0.5) boost = 1 / clamp(up.y, 0.6, 1);
     const vFp = Math.max(vF, 0);
     const lift = LIFT_K * vFp * vFp * CL * boost;
-    const thrust = this.throttle * THRUST * Math.max(0, 1 - vF / 100);
+    const thrust = this.throttle * THRUST * this.thrustMul * Math.max(0, 1 - vF / (100 * this.thrustMul));
     const kd = DRAG_K * (1 + 0.9 * CL * CL) + (inp.brake && !this.grounded ? 0.0013 : 0);
     const acc = v3.set(0, -G, 0);
     acc.addScaledVector(fwd, thrust);

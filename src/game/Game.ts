@@ -13,11 +13,28 @@ import { Life } from "./life";
 import { Particles } from "./particles";
 import { Pickups } from "./pickups";
 import { createPlaneModel, type PlaneModel } from "./planeModel";
-import { RUNWAY, WORLD_HALF, groundAt, heightAt, FLAT_H } from "./terrain";
+import { RUNWAY, WORLD_HALF, groundAt, heightAt, FLAT_H, setTerrainOverride } from "./terrain";
 import { clamp, damp, smoothstep } from "./noise";
-import { World } from "./world";
+import { World, type ColliderHash } from "./world";
+import { FX } from "./fx";
+import { Atmosphere } from "./atmosphere";
+import { War, type WarHud, type WarInput } from "./war";
+import { Realm } from "./realms";
+import { makePlaneKit, type PlaneKit } from "./models";
+import {
+  REALMS, TIMES, WEATHERS, loadLocalProfile, planeStats, pullProfile, saveProfile, DEFENSES, ROCKETS, PLANE_UPGRADES,
+  defenseDef, rocketDef, rocketLevelCost, upgradeCost, realmMeta,
+  type DefenseId, type PlaneUpgradeId, type Profile, type RealmId, type RocketId, type TimeId, type WeatherId,
+} from "./catalog";
 
-export type Activity = "flight" | "road" | "patrol";
+export type Activity = "flight" | "road" | "patrol" | "war";
+export interface WarLaunch {
+  realm: RealmId;
+  time: TimeId;
+  weather: WeatherId;
+  difficulty: 0 | 1 | 2;
+  lockTime: boolean;
+}
 export type Mode = "boot" | "intro" | "menu" | "play";
 export type Quality = "low" | "medium" | "high";
 
@@ -31,6 +48,7 @@ export interface Settings {
   assist: boolean;
   shake: boolean;
   hints: boolean;
+  bombCam: boolean;
 }
 export const DEFAULT_SETTINGS: Settings = {
   touch: "auto",
@@ -42,6 +60,7 @@ export const DEFAULT_SETTINGS: Settings = {
   assist: true,
   shake: true,
   hints: true,
+  bombCam: true,
 };
 
 export interface HudData {
@@ -86,6 +105,11 @@ export interface HudData {
   hudHidden: boolean;
   pitch: number;
   bank: number;
+  war: WarHud | null;
+  /** 0..1 blend while the bomb-drop cinematic is on screen */
+  bombCam: number;
+  weather: WeatherId;
+  realm: RealmId;
 }
 export interface ToastMsg {
   id: number;
@@ -105,6 +129,7 @@ export interface GameCallbacks {
   onHud(h: HudData): void;
   onToast(t: ToastMsg): void;
   onPausedChange(p: boolean): void;
+  onProfile?(): void;
 }
 
 const ACH: Omit<AchievementInfo, "unlocked">[] = [
@@ -197,6 +222,9 @@ export class Game {
   mode: Mode = "boot";
   paused = false;
   settings: Settings = { ...DEFAULT_SETTINGS };
+  private drawSize = new THREE.Vector2();
+  private bombBlend = 0;
+  private bombOrbit = 0;
   renderer: THREE.WebGLRenderer;
   scene = new THREE.Scene();
   camera = new THREE.PerspectiveCamera(62, 1, 0.6, 4600);
@@ -209,6 +237,16 @@ export class Game {
   audio = new AudioEngine();
   input: Input;
 
+  fx: FX;
+  atmos: Atmosphere;
+  war: War;
+  kit: PlaneKit;
+  profile: Profile = loadLocalProfile();
+  realmId: RealmId = "island";
+  realms = new Map<RealmId, Realm>();
+  activeRealm: Realm | null = null;
+  warCfg: WarLaunch = { realm: "island", time: "morning", weather: "clear", difficulty: 1, lockTime: false };
+  private islandHash: ColliderHash;
   activity: Activity = "flight";
   car: Roadster;
   patrol: SkyPatrol;
@@ -299,6 +337,34 @@ export class Game {
       liftoff: () => this.onLiftoff(),
       splash: (s) => this.onSplash(s),
     });
+    this.islandHash = this.world.hash;
+    this.fx = new FX(this.scene, this.particles, touchDetected() ? 1100 : 2600);
+    this.atmos = new Atmosphere(this.scene, this.world);
+    this.atmos.onThunder = () => {
+      this.audio.thunder();
+      if (this.settings.shake) this.shake = Math.max(this.shake, 0.18);
+    };
+    this.kit = makePlaneKit(this.plane);
+    this.war = new War(
+      this.scene,
+      this.world,
+      this.fx,
+      this.audio,
+      {
+        toast: (t, i, k) => this.toast(t, i, k ?? "info"),
+        shake: (n) => {
+          if (this.settings.shake) this.shake = Math.max(this.shake, n);
+        },
+        setWeather: (w) => this.setWeather(w),
+        setTime: (tod) => {
+          this.world.autoTime = true;
+          this.todTarget = tod;
+        },
+        getWeather: () => this.atmos.weather,
+        respawn: () => this.respawnPlayer(),
+      },
+      this.profile,
+    );
     this.car = new Roadster(this.world);
     this.trails = wingTrails(this.scene);
     this.ringsFX = blastRings(this.scene);
@@ -341,6 +407,16 @@ export class Game {
     progress(0.9, "Hiding golden rings & fish…");
     await new Promise((r) => setTimeout(r, 0));
     this.pickups.build();
+    this.war.computeSlots();
+    this.war.syncVillage();
+    void pullProfile(this.profile).then((p) => {
+      if (p !== this.profile && !this.disposed) {
+        this.profile = p;
+        this.war.setProfile(p);
+        if (this.realmId === "island") this.war.syncVillage();
+        this.cb.onProfile?.();
+      }
+    });
     progress(0.95, "Drawing the map…");
     await new Promise((r) => setTimeout(r, 0));
     this.buildMapBase();
@@ -430,13 +506,15 @@ export class Game {
       return false;
     }
     this.resetControls();
+    if (prev === "war" && next !== "war") this.leaveWar();
+    if (next === "war") return this.enterWar();
     this.patrol.end();
     this.activity = next;
     this.mapBig = false;
     this.pickups.group.visible = next === "flight";
     this.car.showStops(next === "road");
     this.plane.group.visible = next !== "road";
-    this.car.group.visible = true;
+    this.car.group.visible = this.realmId === "island";
     if (next === "road") {
       const x = launch ? -332 : f.pos.x,
         z = launch ? 21 : f.pos.z;
@@ -481,7 +559,7 @@ export class Game {
     this.pushHud();
     return true;
   }
-  startPlay(airborne: boolean, activity: Activity = "flight") {
+  startPlay(airborne: boolean, activity: Activity = "flight", opts?: { time?: TimeId; weather?: WeatherId; lockTime?: boolean }) {
     this.flight.reset(airborne ? "air" : "runway");
     this.flight.assist = this.settings.assist;
     this.prevPos.copy(this.flight.pos);
@@ -498,6 +576,15 @@ export class Game {
     this.camQ.copy(this.flight.quat);
     this.snapCamera();
     this.switchActivity(activity, true);
+    if (activity !== "war" && opts) {
+      const tm = opts.time ? TIMES.find((x) => x.id === opts.time) : undefined;
+      if (tm) {
+        this.world.tod = tm.tod;
+        this.todTarget = null;
+      }
+      if (opts.lockTime !== undefined) this.world.autoTime = !opts.lockTime;
+      if (opts.weather) this.atmos.setWeather(opts.weather, true);
+    }
     this.cb.onPausedChange(false);
     if (activity === "flight")
       this.toast(
@@ -510,6 +597,10 @@ export class Game {
   returnToMenu() {
     this.resetControls();
     this.patrol.end();
+    this.leaveWar();
+    this.applyRealm("island");
+    this.atmos.setWeather("clear", true);
+    this.war.syncVillage();
     this.activity = "flight";
     this.pickups.group.visible = true;
     this.plane.group.visible = true;
@@ -550,7 +641,13 @@ export class Game {
       this.world.sun.shadow.map?.dispose();
       this.world.sun.shadow.map = null;
     }
+    // planar water reflection: off on low and on phones unless quality is high
+    const reflOn = s.quality !== "low" && (!touchDetected() || s.quality === "high");
+    this.world.setReflection(reflOn, s.quality === "high" ? 0.55 : 0.38, s.quality === "high" || touchDetected() ? 0 : 1);
+    this.fx.density = touchDetected() ? 0.6 : s.quality === "low" ? 0.5 : s.quality === "medium" ? 0.85 : 1;
+    this.atmos.density = s.quality === "low" ? 0.7 : 1;
     this.flight.assist = s.assist;
+    this.war.bombCam.enabled = s.bombCam !== false;
     this.audio.setVolumes(s.master, s.music, s.sfx);
     this.resize();
   }
@@ -593,6 +690,253 @@ export class Game {
     }
   }
 
+
+  // ------------------------------------------------------------ BLACK DOG WAR
+  private hudNuke = false;
+  private hudWeapon: number | null = null;
+  private resultShown = false;
+  private mapBg = "#2a6f97";
+
+  /** HUD buttons (mouse/touch) */
+  requestNuke() {
+    this.hudNuke = true;
+  }
+  requestWeapon(n: number) {
+    this.hudWeapon = n;
+  }
+
+  /** Make `id` the visible world: swaps terrain function, colliders, props and sky tint. */
+  applyRealm(id: RealmId) {
+    for (const r of this.realms.values()) r.show(false);
+    this.activeRealm = null;
+    if (id === "island") {
+      setTerrainOverride(null);
+      this.world.setIslandVisible(true);
+      this.world.hash = this.islandHash;
+      this.life.group.visible = true;
+      this.mapBg = "#2a6f97";
+    } else {
+      const r = this.realms.get(id);
+      if (!r) return;
+      setTerrainOverride(r.height);
+      this.world.setIslandVisible(false);
+      this.world.hash = r.hash;
+      r.show(true);
+      this.activeRealm = r;
+      this.life.group.visible = false;
+      this.mapBg = id === "ember" ? "#8f2a0a" : id === "dunes" ? "#dcb276" : id === "fjord" ? "#0b3a52" : "#1f9a9a";
+    }
+    this.realmId = id;
+    this.atmos.setRealm(id);
+    this.war.setVillageVisible(id === "island");
+    this.car.group.visible = id === "island";
+    this.buildMapBase();
+    this.snapCameraSafe();
+  }
+  private snapCameraSafe() {
+    try {
+      this.snapCamera();
+    } catch {
+      /* camera not ready */
+    }
+  }
+  realmReady(id: RealmId) {
+    return id === "island" || this.realms.has(id);
+  }
+  async loadRealm(id: RealmId, progress?: (label: string) => void) {
+    if (id !== "island" && !this.realms.has(id)) {
+      progress?.(`Forging ${realmMeta(id).name}…`);
+      await new Promise((r) => setTimeout(r, 30));
+      const r = new Realm(id, this.fx);
+      this.scene.add(r.group);
+      await r.build();
+      this.realms.set(id, r);
+      this.renderer.compile(this.scene, this.camera);
+    }
+    this.applyRealm(id);
+  }
+  /** Warm-up: build a realm in the background so the launch is instant. */
+  async launchWar(cfg: WarLaunch, progress?: (label: string) => void) {
+    this.warCfg = cfg;
+    this.resultShown = false;
+    this.war.stop();
+    await this.loadRealm(cfg.realm, progress);
+    this.atmos.setWeather(cfg.weather, true);
+    this.startPlay(true, "war");
+  }
+
+  setWeather(w: WeatherId) {
+    this.atmos.setWeather(w);
+  }
+  cycleWeather() {
+    const allowed = realmMeta(this.realmId).weathers;
+    const i = allowed.indexOf(this.atmos.weather);
+    const next = allowed[(i + 1) % allowed.length];
+    this.setWeather(next);
+    const w = WEATHERS.find((x) => x.id === next)!;
+    this.toast(`Weather: ${w.label}`, w.icon);
+    this.audio.click();
+  }
+  setTimeId(id: TimeId) {
+    const t = TIMES.find((x) => x.id === id);
+    if (t) this.todTarget = t.tod;
+  }
+
+  private applyPlaneUpgrades() {
+    const st = planeStats(this.profile);
+    this.flight.thrustMul = st.thrustMul;
+    this.kit.setLevels(this.profile.plane);
+    this.war.setProfile(this.profile);
+  }
+  private placeForWar() {
+    const f = this.flight;
+    f.reset("air");
+    f.pos.set(-560, Math.max(130, groundAt(-560, 60) + 90), 60);
+    f.quat.setFromEuler(new THREE.Euler(0.02, -Math.PI / 2, 0, "YXZ"));
+    const fwd = new THREE.Vector3(0, 0, -1).applyQuaternion(f.quat);
+    f.vel.copy(fwd).multiplyScalar(56);
+    f.throttle = 0.65;
+    this.sIn.pitch = this.sIn.roll = this.sIn.yaw = 0;
+  }
+  private enterWar() {
+    const f = this.flight;
+    this.patrol.end();
+    this.activity = "war";
+    this.mapBig = false;
+    this.pickups.group.visible = false;
+    this.car.showStops(false);
+    this.plane.group.visible = true;
+    this.car.group.visible = false;
+    this.destination = null;
+    this.audio.stopTower();
+    this.radioLine = "";
+    this.applyPlaneUpgrades();
+    this.placeForWar();
+    const cfg = this.warCfg;
+    const tm = TIMES.find((x) => x.id === cfg.time) ?? TIMES[1];
+    this.world.tod = tm.tod;
+    this.world.autoTime = !cfg.lockTime;
+    this.todTarget = null;
+    this.atmos.setWeather(cfg.weather, true);
+    this.prevPos.copy(f.pos);
+    this.camQ.copy(f.quat);
+    this.snapCamera();
+    this.war.start({ realm: this.realmId, difficulty: cfg.difficulty }, this.activeRealm ? this.activeRealm.sites : null, this.plane.group);
+    this.pushHud();
+    return true;
+  }
+  private leaveWar() {
+    if (this.activity === "war" || this.war.active) this.war.stop();
+    this.flight.thrustMul = 1;
+    this.kit.shield.visible = false;
+    this.plane.group.visible = true;
+  }
+  private respawnPlayer() {
+    this.placeForWar();
+    this.prevPos.copy(this.flight.pos);
+    this.camQ.copy(this.flight.quat);
+    this.snapCamera();
+  }
+
+  // ---- shop / village builder (all persisted to localStorage + Postgres)
+  private commit(fn?: () => void) {
+    fn?.();
+    saveProfile(this.profile);
+    this.war.setProfile(this.profile);
+    this.cb.onProfile?.();
+  }
+  buyPlaneUpgrade(id: PlaneUpgradeId): string | null {
+    const u = PLANE_UPGRADES.find((x) => x.id === id)!;
+    const lvl = this.profile.plane[id];
+    if (lvl >= u.max) return "Already maxed out";
+    const cost = upgradeCost(u, lvl);
+    if (this.profile.coins < cost) return `Need ${cost} coins`;
+    this.commit(() => {
+      this.profile.coins -= cost;
+      this.profile.plane[id] = lvl + 1;
+    });
+    this.audio.build();
+    this.kit.setLevels(this.profile.plane);
+    return null;
+  }
+  buyRocket(id: RocketId): string | null {
+    const r = rocketDef(id);
+    const lvl = this.profile.rockets[id] ?? 0;
+    if (lvl >= 3) return "Already maxed out";
+    const cost = rocketLevelCost(r, lvl);
+    if (this.profile.coins < cost) return `Need ${cost} coins`;
+    this.commit(() => {
+      this.profile.coins -= cost;
+      this.profile.rockets[id] = lvl + 1;
+      if (lvl === 0) this.profile.rocketSel = id;
+    });
+    this.audio.build();
+    return null;
+  }
+  selectRocket(id: RocketId) {
+    if ((this.profile.rockets[id] ?? 0) < 1) return;
+    this.commit(() => (this.profile.rocketSel = id));
+    this.audio.click();
+  }
+  buildDefense(slot: number, type: DefenseId): string | null {
+    if (this.profile.defenses[String(slot)]) return "That slot is taken";
+    const cost = defenseDef(type).cost[0];
+    if (this.profile.coins < cost) return `Need ${cost} coins`;
+    this.commit(() => {
+      this.profile.coins -= cost;
+      this.profile.defenses[String(slot)] = { type, level: 1 };
+    });
+    this.war.syncVillage();
+    const s = this.war.slots[slot];
+    if (s) {
+      this.fx.smokePuff(s.x, s.y + 1, s.z, 10, 7, 0.55, 2.5, 4);
+      this.fx.sparks(s.x, s.y + 3, s.z, 24, 14, 0.7, 0.8, 1.4);
+    }
+    this.audio.build();
+    return null;
+  }
+  upgradeDefense(slot: number): string | null {
+    const d = this.profile.defenses[String(slot)];
+    if (!d) return "Nothing built here";
+    if (d.level >= 3) return "Already maxed out";
+    const cost = defenseDef(d.type).cost[d.level];
+    if (this.profile.coins < cost) return `Need ${cost} coins`;
+    this.commit(() => {
+      this.profile.coins -= cost;
+      d.level++;
+    });
+    this.war.syncVillage();
+    this.audio.build();
+    return null;
+  }
+  sellDefense(slot: number) {
+    const d = this.profile.defenses[String(slot)];
+    if (!d) return;
+    const def = defenseDef(d.type);
+    let refund = 0;
+    for (let i = 0; i < d.level; i++) refund += def.cost[i];
+    this.commit(() => {
+      this.profile.coins += Math.round(refund * 0.6);
+      delete this.profile.defenses[String(slot)];
+    });
+    this.war.syncVillage();
+    this.audio.click();
+  }
+  resetWarProfile() {
+    this.commit(() => {
+      Object.assign(this.profile, loadLocalProfile());
+    });
+  }
+  get realmList() {
+    return REALMS;
+  }
+  get defenseList() {
+    return DEFENSES;
+  }
+  get rocketList() {
+    return ROCKETS;
+  }
+
   // ------------------------------------------------------------ events
   private toast(text: string, icon: string, kind: ToastMsg["kind"] = "info") {
     this.cb.onToast({ id: this.toastId++, text, icon, kind });
@@ -609,6 +953,7 @@ export class Game {
   }
   private onBump(s: number, kind: "building" | "tree" | "ground" | "scrape") {
     this.audio.bump();
+    if (this.activity === "war" && kind !== "scrape") this.war.hurtPlayer(s * 16, "crash");
     if (this.settings.shake) this.shake = Math.max(this.shake, s * 1.4);
     const p = this.flight.pos;
     if (kind === "tree")
@@ -706,10 +1051,12 @@ export class Game {
     this.last = now;
     if (dt <= 0) return;
     if (this.mode === "play") {
-      if (!this.paused) this.updatePlay(dt, clockStep);
+      if (!this.paused) this.updatePlay(dt * this.bombTimeScale(), clockStep);
     } else {
       this.updateCinematic(dt);
     }
+    this.renderer.getDrawingBufferSize(this.drawSize);
+    this.world.renderReflection(this.renderer, this.scene, this.camera, this.drawSize);
     this.renderer.render(this.scene, this.camera);
     if (this.shotReq) this.takeShot();
     this.input.endFrame();
@@ -782,6 +1129,10 @@ export class Game {
 
   private worldUpdate(dt: number, focus: THREE.Vector3) {
     this.world.update(dt, this.t, focus, this.camera.position);
+    this.activeRealm?.update(dt, this.t, this.camera.position);
+    this.atmos.update(dt, this.t, this.camera.position);
+    this.fx.setWind(this.world.wind.x, this.world.wind.y);
+    this.fx.update(dt, this.t, this.camera);
     this.life.update(dt, this.t, focus, this.world.nightF);
     this.particles.update(dt);
     this.ringsFX.update(dt, this.camera);
@@ -819,7 +1170,7 @@ export class Game {
       }
     }
     if (touch.take("meow")) this.doMeow();
-    if (touch.take("treat") || inp.pressed("KeyB")) {
+    if (this.activity !== "war" && (touch.take("treat") || inp.pressed("KeyB"))) {
       if (this.activity === "road") this.audio.honk(0.45);
       else if (this.treats > 0) {
         this.treats--;
@@ -891,6 +1242,7 @@ export class Game {
       this.todTarget = best;
       this.toast("Time travelling…", "⏳");
     }
+    if (inp.pressed("Digit9")) this.cycleWeather();
     if (inp.pressed("Tab")) this.mapBig = !this.mapBig;
     if (inp.pressed("KeyU")) this.hudHidden = !this.hudHidden;
     if (inp.pressed("KeyK")) this.shotReq = true;
@@ -1006,7 +1358,8 @@ export class Game {
     }
 
     this.todStep(dt);
-    f.update(dt, {
+    const down = this.activity === "war" && this.war.player.dead;
+    if (!down) f.update(dt, {
       pitch: this.sIn.pitch,
       roll: this.sIn.roll,
       yaw: this.sIn.yaw,
@@ -1056,6 +1409,28 @@ export class Game {
           this.patrol.result + " · " + this.patrol.score + " points",
           "✦",
         );
+    }
+
+    if (this.activity === "war" && this.war.active) {
+      let weapon: number | null = null;
+      for (let i = 1; i <= 5; i++) if (inp.pressed("Digit" + i)) weapon = i;
+      const wi: WarInput = {
+        fire: touch.fire || inp.isDown("MouseFire", "KeyJ") || !!pad?.buttons[5]?.pressed,
+        rocket,
+        bomb: inp.pressed("KeyB") || touch.take("treat") || !!pad?.buttons[2]?.pressed,
+        nuke: inp.pressed("Digit6") || this.hudNuke,
+        weapon: weapon ?? this.hudWeapon,
+      };
+      this.hudNuke = false;
+      this.hudWeapon = null;
+      this.war.update(dt, f, g, wi, this.camera.position, this.t);
+      const P = this.war.player;
+      this.kit.shield.visible = !P.dead && (P.aegis > 0 || P.shield > 1);
+      this.kit.shieldMat.opacity = (P.aegis > 0 ? 0.2 : 0.08) + 0.04 * Math.sin(this.t * 8);
+      if (this.war.result && !this.resultShown) {
+        this.resultShown = true;
+        this.cb.onProfile?.();
+      }
     }
 
     // ---- world
@@ -1438,6 +1813,7 @@ export class Game {
       cam.up.copy(up);
       cam.lookAt(look);
     }
+    this.applyBombCam(dt);
     // keep above ground
     const gh = groundAt(cam.position.x, cam.position.z) + 2.6;
     if (cam.position.y < gh) cam.position.y = gh;
@@ -1446,6 +1822,53 @@ export class Game {
       cam.position.y += (Math.random() - 0.5) * this.shake;
       cam.position.z += (Math.random() - 0.5) * this.shake;
     }
+  }
+
+  // ------------------------------------------------------------ bomb-drop cinematic
+  /** Slow motion while the dropped bomb nears the ground and for a beat after it lands. */
+  private bombTimeScale(): number {
+    const bc = this.war.bombCam;
+    if (!bc.active || this.activity !== "war") return 1;
+    if (bc.hit) return 0.28 + 0.72 * Math.min(1, bc.since / 1.9) ** 2;
+    const agl = bc.pos.y - groundAt(bc.pos.x, bc.pos.z);
+    return agl < 55 ? 0.5 : 1;
+  }
+
+  /** Cut to a chase view of the falling bomb, then swing round the blast, and ease back to the plane. */
+  private applyBombCam(dt: number) {
+    const bc = this.war.bombCam;
+    const want = bc.active && this.activity === "war" ? 1 : 0;
+    this.bombBlend += (want - this.bombBlend) * Math.min(1, dt * (want ? 5 : 3.2));
+    if (this.bombBlend < 0.01) {
+      this.bombBlend = 0;
+      this.bombOrbit = 0;
+      return;
+    }
+    const cam = this.camera;
+    const b = this.bombBlend;
+    const orig = this.tmpV2.set(0, 0, -40).applyQuaternion(cam.quaternion).add(cam.position);
+    const target = this.tmpV;
+    const look = new THREE.Vector3();
+    if (!bc.hit) {
+      const h = new THREE.Vector3(bc.vel.x, 0, bc.vel.z);
+      if (h.lengthSq() < 1) h.set(0, 0, -1);
+      h.normalize();
+      const side = new THREE.Vector3(h.z, 0, -h.x);
+      target.copy(bc.pos).addScaledVector(h, -15).addScaledVector(side, 5).add(new THREE.Vector3(0, 6, 0));
+      look.copy(bc.pos).addScaledVector(h, 12);
+      look.y -= 7;
+    } else {
+      this.bombOrbit += dt * 0.55;
+      const r = 46 + (bc.water ? 14 : 0);
+      target.set(bc.impact.x + Math.cos(this.bombOrbit + 2.2) * r, bc.impact.y + 17 + bc.since * 3, bc.impact.z + Math.sin(this.bombOrbit + 2.2) * r);
+      look.copy(bc.impact).add(new THREE.Vector3(0, 7 + bc.since * 2.5, 0));
+    }
+    const gh = groundAt(target.x, target.z) + 3;
+    if (target.y < gh) target.y = gh;
+    cam.position.lerp(target, b);
+    orig.lerp(look, b);
+    cam.up.set(0, 1, 0);
+    cam.lookAt(orig);
   }
 
   // ------------------------------------------------------------ HUD / map
@@ -1498,9 +1921,21 @@ export class Game {
           distance: Math.round(lock.mesh.position.distanceTo(pos)),
         };
     }
+    if (this.activity === "war" && this.war.active) {
+      const lp = this.war.lockPos(this.tmpV2);
+      if (lp) {
+        const v = this.tmpV.copy(lp).project(this.camera);
+        if (Math.abs(v.x) < 1 && Math.abs(v.y) < 1 && v.z > 0 && v.z < 1)
+          target = { x: (1 + v.x) * 50, y: (1 - v.y) * 50, distance: Math.round(lp.distanceTo(pos)) };
+      }
+    }
     this.cb.onHud({
       activity: this.activity,
-      where: wp?.name || "Sunny Whisker Village",
+      war: this.activity === "war" ? this.war.hud(f) : null,
+      bombCam: this.bombBlend,
+      weather: this.atmos.weather,
+      realm: this.realmId,
+      where: this.activity === "war" ? realmMeta(this.realmId).name : wp?.name || "Sunny Whisker Village",
       stamps: this.car.stamps.size,
       wave: this.patrol.wave,
       remaining: 60 - (Math.floor(this.patrol.elapsed) % 60),
@@ -1538,7 +1973,7 @@ export class Game {
       camMode: CAM_NAMES[this.camMode],
       stall: !driving && f.stalled,
       onGround: driving || f.grounded,
-      hint: driving || this.activity === "patrol" ? "" : hint,
+      hint: driving || this.activity === "patrol" || this.activity === "war" ? "" : hint,
       muted: this.audio.muted,
       lights: this.lights,
       ring: this.activity === "flight" ? ringInfo : null,
@@ -1563,7 +1998,8 @@ export class Game {
           z = (j / N - 0.5) * span;
         const h = heightAt(x, z);
         let r: number, g: number, b: number;
-        if (h < -6) [r, g, b] = [38, 110, 160];
+        if (this.activeRealm) [r, g, b] = this.activeRealm.mapColor(h);
+        else if (h < -6) [r, g, b] = [38, 110, 160];
         else if (h < 0) [r, g, b] = [70, 160, 200];
         else if (h < 3) [r, g, b] = [233, 219, 165];
         else if (h < 70) {
@@ -1583,10 +2019,12 @@ export class Game {
     // village + runway marks
     const px = (x: number) => (x / span + 0.5) * N,
       pz = (z: number) => (z / span + 0.5) * N;
+    if (this.realmId === "island") {
     ctx.fillStyle = "rgba(255,240,210,0.9)";
     ctx.beginPath();
     ctx.arc(px(0), pz(0), (235 / span) * N, 0, Math.PI * 2);
     ctx.fill();
+    }
     ctx.strokeStyle = "#2b2d33";
     ctx.lineWidth = 2;
     ctx.beginPath();
@@ -1610,7 +2048,7 @@ export class Game {
     ctx.beginPath();
     ctx.arc(S / 2, S / 2, S / 2 - 2, 0, Math.PI * 2);
     ctx.clip();
-    ctx.fillStyle = "#2a6f97";
+    ctx.fillStyle = this.mapBg;
     ctx.fillRect(0, 0, S, S);
     const big = this.mapBig;
     const scale = big ? (S / span) * 1.05 : S / 900;
@@ -1650,6 +2088,7 @@ export class Game {
           );
         }
       }
+    if (this.activity === "war") this.war.drawMap(ctx, scale, big);
     if (this.activity === "patrol")
       for (const e of this.patrol.toys) {
         if (e.alive && this.patrol.active) {
@@ -1740,6 +2179,8 @@ export class Game {
     this.camera.aspect = w / h;
     this.camera.updateProjectionMatrix();
     this.particles.setScale(h * this.renderer.getPixelRatio());
+    this.fx.setScale(h * this.renderer.getPixelRatio());
+    this.atmos.setScale(h * this.renderer.getPixelRatio());
   }
 
   dispose() {
@@ -1749,6 +2190,10 @@ export class Game {
     document.removeEventListener("visibilitychange", this.visHandler);
     this.input.dispose();
     this.audio.dispose();
+    this.war.dispose();
+    this.fx.dispose();
+    this.atmos.dispose();
+    for (const r of this.realms.values()) r.dispose();
     this.world.dispose();
     this.life.dispose();
     this.pickups.dispose();

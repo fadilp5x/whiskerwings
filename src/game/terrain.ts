@@ -15,7 +15,24 @@ export const BOUNDARY_R = 1500;
 export const LUCKY_CAT = { x: 380, z: 330 };
 export const WINDMILL = { x: 60, z: 600 };
 
+/** Realms (new worlds) swap in their own height field; roads exist only on the home island. */
+let heightOverride: ((x: number, z: number) => number) | null = null;
+export const terrainState = { roads: true };
+export function setTerrainOverride(fn: ((x: number, z: number) => number) | null) {
+  heightOverride = fn;
+  terrainState.roads = fn === null;
+}
 export function heightAt(x: number, z: number): number {
+  return heightOverride ? heightOverride(x, z) : islandHeight(x, z);
+}
+/** Flatten a height towards FLAT_H over the airfield so every realm has a usable runway. */
+export function airfieldBlend(h: number, x: number, z: number): number {
+  const dx = Math.max(Math.abs(x + 500) - 330, 0);
+  const dz = Math.max(Math.abs(z) - 70, 0);
+  return lerp(h, FLAT_H, 1 - smoothstep(0, 120, Math.hypot(dx, dz)));
+}
+
+export function islandHeight(x: number, z: number): number {
   const r = Math.hypot(x, z);
   const n = fbm(x * 0.0021 + 3.1, z * 0.0021 - 7.7, 4);
   const hills = 4 + n * 10 + Math.max(n - 0.38, 0) * 140;
@@ -62,7 +79,7 @@ export function surfaceAt(x: number, z: number): Surface {
   if (heightAt(x, z) < 0.3) return "water";
   if (Math.abs(z - RUNWAY.z) < RUNWAY.w / 2 + 3 && x > RUNWAY.x0 - 20 && x < RUNWAY.x1 + 10) return "runway";
   const r = Math.hypot(x, z);
-  if (r < RING_R + 10 && (Math.abs(r - RING_R) < 9 || Math.abs(x) < 8 || Math.abs(z) < 8)) return "road";
+  if (terrainState.roads && r < RING_R + 10 && (Math.abs(r - RING_R) < 9 || Math.abs(x) < 8 || Math.abs(z) < 8)) return "road";
   return "grass";
 }
 

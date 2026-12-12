@@ -1,0 +1,82 @@
+/* ===================== PLAY FLOW (Play Now → mode → options) ===================== */
+.pf-root { position: fixed; inset: 0; z-index: 40; display: flex; align-items: center; justify-content: center; padding: 14px; color: #fff;
+  background: radial-gradient(ellipse at 50% 25%, rgba(20,30,70,0.55), rgba(5,8,20,0.88)); backdrop-filter: blur(6px); }
+.pf-shell { width: min(1120px, 100%); max-height: calc(100dvh - 28px); display: flex; flex-direction: column; overflow: hidden; border-radius: 22px;
+  background: linear-gradient(180deg, rgba(24,28,50,0.96), rgba(12,15,30,0.97)); border: 1px solid rgba(255,255,255,0.16); box-shadow: 0 30px 90px rgba(0,0,0,0.65); animation: popIn .35s cubic-bezier(.2,1.3,.4,1) both; }
+.pf-head { flex: none; display: flex; align-items: center; gap: 14px; padding: 12px 16px; border-bottom: 1px solid rgba(255,255,255,0.1); }
+.pf-back { font: inherit; font-weight: 700; color: #fff; background: rgba(255,255,255,0.1); border: 1px solid rgba(255,255,255,0.22); padding: 8px 14px; border-radius: 12px; cursor: pointer; }
+.pf-back:hover { background: rgba(255,255,255,0.2); }
+.pf-spacer { flex: 1; }
+.pf-steps { display: flex; gap: 6px; list-style: none; margin: 0; padding: 0; flex-wrap: wrap; }
+.pf-steps li { display: flex; align-items: center; gap: 7px; padding: 5px 12px 5px 6px; border-radius: 999px; font-size: .85rem; color: rgba(255,255,255,0.5); background: rgba(255,255,255,0.05); }
+.pf-steps li i { font-style: normal; width: 22px; height: 22px; display: grid; place-items: center; border-radius: 50%; background: rgba(255,255,255,0.12); font-size: .75rem; font-weight: 700; }
+.pf-steps li.done { color: rgba(255,255,255,0.75); } .pf-steps li.done i { background: #4cc46a; color: #06210f; }
+.pf-steps li.now { color: #3a2a00; background: #ffd84a; font-weight: 700; } .pf-steps li.now i { background: #3a2a00; color: #ffd84a; }
+.pf-body { padding: 18px 20px 22px; overflow: auto; min-height: 0; flex: 1; }
+.pf-title { margin: 0; font-size: 1.9rem; font-weight: 800; }
+.pf-sub { margin: 4px 0 16px; color: rgba(255,255,255,0.65); }
+.pf-modes { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 14px; }
+.pf-mode { font: inherit; color: #fff; text-align: left; padding: 0; cursor: pointer; overflow: hidden; border-radius: 18px; border: 2px solid rgba(255,255,255,0.14); background: rgba(255,255,255,0.05); display: flex; flex-direction: column; transition: transform .15s, border-color .15s, box-shadow .15s; }
+.pf-mode:hover, .pf-mode:focus-visible { transform: translateY(-4px); border-color: #ffd84a; box-shadow: 0 14px 34px rgba(0,0,0,0.5); outline: none; }
+.pf-mode.tone-action:hover { border-color: #ff6a4a; }
+.pf-art { position: relative; height: 110px; display: grid; place-items: center; font-size: 3.6rem; }
+.pf-art::after { content: ""; position: absolute; inset: 0; background: radial-gradient(circle at 75% 15%, rgba(255,255,255,0.4), transparent 55%), linear-gradient(180deg, transparent 50%, rgba(0,0,0,0.4)); }
+.pf-art span { position: relative; z-index: 1; filter: drop-shadow(0 5px 7px rgba(0,0,0,0.45)); }
+.pf-tag { position: absolute; z-index: 2; top: 10px; right: 10px; font-style: normal; font-size: .72rem; font-weight: 800; letter-spacing: .06em; text-transform: uppercase; padding: 3px 10px; border-radius: 999px; background: rgba(0,0,0,0.55); border: 1px solid rgba(255,255,255,0.4); }
+.pf-tag.tone-calm { color: #9dffb4; } .pf-tag.tone-light { color: #ffe58a; } .pf-tag.tone-action { color: #ff9a8a; }
+.pf-info { padding: 12px 14px 14px; display: flex; flex-direction: column; gap: 6px; flex: 1; }
+.pf-info b { font-size: 1.25rem; } .pf-info p { margin: 0; color: rgba(255,255,255,0.75); font-size: .9rem; line-height: 1.35; }
+.pf-info ul { margin: 2px 0 0; padding-left: 18px; color: rgba(255,255,255,0.6); font-size: .82rem; line-height: 1.5; }
+.pf-go { margin-top: auto; padding-top: 6px; font-weight: 800; color: #ffd84a; }
+.pf-two { display: grid; grid-template-columns: minmax(0, 1.5fr) minmax(280px, 1fr); gap: 22px; }
+.pf-modehead { display: flex; gap: 14px; align-items: center; padding: 14px 16px; border-radius: 16px; position: relative; overflow: hidden; }
+.pf-modehead span { font-size: 2.6rem; filter: drop-shadow(0 3px 5px rgba(0,0,0,0.5)); } .pf-modehead h2 { margin: 0; font-size: 1.5rem; text-shadow: 0 2px 6px rgba(0,0,0,0.6); }
+.pf-modehead small { color: rgba(255,255,255,0.92); text-shadow: 0 1px 4px rgba(0,0,0,0.7); }
+.pf-opts h4 { margin: 18px 0 8px; font-size: .82rem; letter-spacing: .12em; text-transform: uppercase; color: rgba(255,255,255,0.65); }
+.pf-chips { display: flex; flex-wrap: wrap; gap: 7px; }
+.pf-chips button { font: inherit; color: #fff; padding: 8px 14px; border-radius: 999px; cursor: pointer; background: rgba(255,255,255,0.08); border: 1px solid rgba(255,255,255,0.22); }
+.pf-chips button:hover { background: rgba(255,255,255,0.18); }
+.pf-chips button[aria-pressed="true"] { background: #ffd84a; color: #3a2a00; border-color: #ffd84a; font-weight: 700; }
+.pf-hint { margin: 6px 0 0; font-size: .82rem; color: rgba(255,255,255,0.6); }
+.pf-check { display: flex; gap: 8px; align-items: center; margin-top: 14px; color: rgba(255,255,255,0.7); font-size: .85rem; }
+.pf-realms { display: flex; gap: 10px; overflow-x: auto; padding: 4px 2px 10px; scroll-snap-type: x proximity; }
+.pf-realm { flex: none; width: 150px; font: inherit; color: #fff; text-align: left; cursor: pointer; padding: 0 0 8px; border-radius: 14px; border: 2px solid rgba(255,255,255,0.14); background: rgba(255,255,255,0.05); display: flex; flex-direction: column; gap: 2px; scroll-snap-align: start; overflow: hidden; }
+.pf-realm b, .pf-realm small { padding: 0 10px; } .pf-realm small { color: #ffd24a; font-size: .74rem; }
+.pf-realm-art { height: 64px; display: grid; place-items: center; font-size: 2.2rem; background: linear-gradient(160deg, var(--c1), var(--c2)); margin-bottom: 4px; }
+.pf-realm[aria-pressed="true"] { border-color: #ffd84a; box-shadow: 0 0 0 3px rgba(255,216,74,0.25); }
+.pf-brief { padding: 16px 18px; border-radius: 16px; background: rgba(255,255,255,0.06); border: 1px solid rgba(255,255,255,0.12); align-self: start; display: flex; flex-direction: column; gap: 6px; }
+.pf-brief h3 { margin: 8px 0 2px; font-size: .95rem; letter-spacing: .06em; text-transform: uppercase; color: #ffd24a; } .pf-brief h3:first-child { margin-top: 0; }
+.pf-brief p { margin: 0; color: rgba(255,255,255,0.8); line-height: 1.4; font-size: .92rem; }
+.pf-keys { list-style: none; margin: 0; padding: 0; display: grid; gap: 5px; }
+.pf-keys li { display: flex; gap: 10px; align-items: center; font-size: .88rem; color: rgba(255,255,255,0.8); }
+.pf-keys kbd { min-width: 96px; text-align: center; font: inherit; font-size: .78rem; font-weight: 700; padding: 3px 8px; border-radius: 8px; background: rgba(255,255,255,0.14); border: 1px solid rgba(255,255,255,0.3); border-bottom-width: 3px; }
+.pf-touch { font-size: .82rem !important; color: rgba(255,255,255,0.6) !important; }
+.pf-tips { margin-top: 6px; padding: 10px 12px; border-radius: 12px; background: rgba(255,90,60,0.12); border: 1px solid rgba(255,120,90,0.35); font-size: .85rem; }
+.pf-tips ul { margin: 4px 0 6px; padding-left: 4px; list-style: none; display: grid; gap: 4px; color: rgba(255,255,255,0.8); }
+.pf-link { font: inherit; background: none; border: none; color: #ffd84a; cursor: pointer; text-decoration: underline; padding: 4px 0; text-align: left; }
+.pf-foot { flex: none; display: flex; align-items: center; justify-content: space-between; gap: 14px; padding: 12px 18px; border-top: 1px solid rgba(255,255,255,0.1); background: rgba(0,0,0,0.25); font-weight: 700; }
+.pf-launch { margin: 0 0 6px; font: inherit; font-weight: 800; font-size: 1.35rem; letter-spacing: .05em; padding: 12px 30px; border-radius: 16px; border: none; cursor: pointer; color: #3a2a00; background: linear-gradient(180deg, #ffe27a, #ffc21a); box-shadow: 0 7px 0 #b37d00, 0 14px 30px rgba(255,190,0,0.35); display: flex; flex-direction: row; gap: 10px; align-items: baseline; padding-inline: 34px; transition: transform .1s; }
+.pf-launch small { font-size: .72rem; font-weight: 600; opacity: .75; letter-spacing: .04em; }
+.pf-launch.war { color: #fff; background: linear-gradient(180deg, #ff6a4a, #c4202a); box-shadow: 0 7px 0 #7a1018, 0 14px 30px rgba(196,32,42,0.5); }
+.pf-launch:hover { filter: brightness(1.08); transform: translateY(-2px); } .pf-launch:active { transform: translateY(5px); }
+@media (max-width: 820px) { .pf-two { grid-template-columns: 1fr; } .pf-steps li:not(.now) span { display: none; } .pf-steps { gap: 4px; } .pf-title { font-size: 1.4rem; } .pf-art { height: 80px; font-size: 2.6rem; } }
+@media (max-height: 520px) { .pf-art { height: 60px; font-size: 2rem; } .pf-info ul { display: none; } }
+
+/* ===================== RADAR SCOPE + BOMB CAM ===================== */
+.radar { position: absolute; left: 14px; bottom: 150px; width: 168px; pointer-events: none; }
+.radar-scope { position: relative; width: 168px; height: 168px; border-radius: 50%; overflow: hidden; background: radial-gradient(circle, rgba(10,50,30,0.82), rgba(4,20,14,0.9)); border: 2px solid rgba(110,255,160,0.7); box-shadow: 0 0 18px rgba(80,255,140,0.35), inset 0 0 30px rgba(0,0,0,0.6); }
+.radar.flash .radar-scope { animation: radarFlash .5s ease-out; }
+@keyframes radarFlash { 0% { box-shadow: 0 0 0 4px rgba(255,80,60,0.9), 0 0 36px rgba(255,80,60,0.8); border-color: #ff6a4a; } 100% { box-shadow: 0 0 18px rgba(80,255,140,0.35); } }
+.radar-scope svg { position: absolute; inset: 0; width: 100%; height: 100%; }
+.radar-sweep { position: absolute; inset: 0; border-radius: 50%; background: conic-gradient(from 0deg, rgba(110,255,160,0.0) 0deg, rgba(110,255,160,0.35) 330deg, rgba(160,255,190,0.7) 360deg); animation: radarSweep 3s linear infinite; }
+@keyframes radarSweep { to { transform: rotate(360deg); } }
+.radar-label { text-align: center; margin-top: 4px; font-size: .68rem; letter-spacing: .14em; color: rgba(150,255,190,0.85); text-shadow: 0 1px 3px #000; }
+.radar-alerts { position: absolute; left: 184px; bottom: 6px; width: 250px; display: grid; gap: 5px; }
+.radar-alert { padding: 6px 10px; border-radius: 10px; font-size: .8rem; font-weight: 600; background: rgba(6,22,16,0.82); border-left: 4px solid #6fe7a0; color: #d8ffe6; animation: slideUp .3s ease both; }
+.radar-alert.l1 { border-color: #ffc83d; color: #fff1c4; } .radar-alert.l2 { border-color: #ff4a3a; color: #ffd6d0; background: rgba(60,8,8,0.85); }
+.radar-alert b { font-size: .68rem; letter-spacing: .12em; margin-right: 6px; opacity: .8; }
+.bomb-bars i { position: fixed; left: 0; right: 0; height: 11vh; background: #000; z-index: 20; pointer-events: none; }
+.bomb-bars i:first-child { top: 0; } .bomb-bars i:last-child { bottom: 0; }
+.bomb-cap { position: fixed; left: 50%; bottom: 14vh; transform: translateX(-50%); z-index: 21; font-weight: 800; letter-spacing: .3em; font-size: 1.1rem; color: #ffd84a; text-shadow: 0 2px 8px #000; pointer-events: none; }
+.war-tip { position: absolute; left: 14px; top: 250px; max-width: 250px; padding: 8px 12px; font-size: .82rem; border-radius: 12px; background: rgba(10,14,30,0.78); border: 1px solid rgba(255,216,74,0.5); color: #fff; }
+@media (max-width: 720px) { .radar { bottom: 210px; left: 8px; width: 118px; } .radar-scope { width: 118px; height: 118px; } .radar-alerts { left: 126px; width: 180px; bottom: 0; } .war-tip { display: none; } }

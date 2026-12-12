@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import { WaterReflection } from "./reflection";
 import { Chunked, GeoBuilder, PRIM as P } from "./geo";
 import { Particles } from "./particles";
 import { createPlaneModel } from "./planeModel";
@@ -10,10 +11,13 @@ import {
 
 export interface Collider { x: number; z: number; r: number; top: number; soft: boolean }
 
-class ColliderHash {
+export class ColliderHash {
   private cell = 60;
   private map = new Map<number, Collider[]>();
   count = 0;
+  forEach(fn: (c: Collider) => void) {
+    for (const a of this.map.values()) for (const c of a) fn(c);
+  }
   add(c: Collider) {
     const k = Math.floor(c.x / this.cell) * 20011 + Math.floor(c.z / this.cell);
     const a = this.map.get(k);
@@ -76,6 +80,8 @@ export class World {
   elevation = 1;
   tod = 0.42;
   autoTime = true;
+  postTime: (() => void) | null = null;
+  auroraK = 1;
   sunDir = new THREE.Vector3(0, 1, 0);
   sun: THREE.DirectionalLight;
   hemi: THREE.HemisphereLight;
@@ -87,15 +93,19 @@ export class World {
   private trees = new Chunked(400, 0.08);
   private roads = new GeoBuilder();
   private anim: ((dt: number, t: number) => void)[] = [];
-  private sky!: THREE.Group;
-  private aurora?:THREE.ShaderMaterial;
-  private skyMat!: THREE.ShaderMaterial;
-  private sunMesh!: THREE.Mesh;
-  private moonMesh!: THREE.Mesh;
-  private stars!: THREE.Points;
-  private clouds: THREE.Mesh[] = [];
-  private cloudMat!: THREE.MeshLambertMaterial;
+  sky!: THREE.Group;
+  aurora?:THREE.ShaderMaterial;
+  skyMat!: THREE.ShaderMaterial;
+  sunMesh!: THREE.Mesh;
+  moonMesh!: THREE.Mesh;
+  stars!: THREE.Points;
+  clouds: THREE.Mesh[] = [];
+  cloudMat!: THREE.MeshLambertMaterial;
   private sea!: THREE.Mesh;
+  /** planar reflection of the scene for the sea and lakes; null until enabled */
+  reflection: WaterReflection | null = null;
+  private reflEnabled = false;
+  private reflU = { reflectTex: { value: null as THREE.Texture | null }, reflectMat: { value: new THREE.Matrix4() }, reflectK: { value: 0 } };
   private seaPos!: Float32Array;
   private seaBase!: Float32Array;
   private seaGeo!: THREE.BufferGeometry;
@@ -223,10 +233,13 @@ export class World {
       shader.uniforms.skyTop = this.skyMat.uniforms.top;
       shader.uniforms.skyRim = this.skyMat.uniforms.horizon;
       shader.uniforms.sunDirection = { value: this.sunDir };
-      shader.vertexShader = "varying vec3 waterWorld;\n" + shader.vertexShader.replace(
-        "#include <worldpos_vertex>", "#include <worldpos_vertex>\nwaterWorld=(modelMatrix*vec4(transformed,1.0)).xyz;"
+      shader.uniforms.reflectTex = this.reflU.reflectTex;
+      shader.uniforms.reflectMat = this.reflU.reflectMat;
+      shader.uniforms.reflectK = this.reflU.reflectK;
+      shader.vertexShader = "varying vec3 waterWorld; varying vec4 reflUv; uniform mat4 reflectMat;\n" + shader.vertexShader.replace(
+        "#include <worldpos_vertex>", "#include <worldpos_vertex>\nwaterWorld=(modelMatrix*vec4(transformed,1.0)).xyz; reflUv=reflectMat*vec4(waterWorld,1.0);"
       );
-      shader.fragmentShader = "varying vec3 waterWorld; uniform vec3 skyTop, skyRim, sunDirection;\n" +
+      shader.fragmentShader = "varying vec3 waterWorld; varying vec4 reflUv; uniform vec3 skyTop, skyRim, sunDirection; uniform sampler2D reflectTex; uniform float reflectK;\n" +
         shader.fragmentShader.replace("#include <opaque_fragment>", `
           vec3 viewRay = normalize(waterWorld-cameraPosition);
           vec3 faceNormal = normalize(cross(dFdx(waterWorld),dFdy(waterWorld)));
@@ -235,7 +248,16 @@ export class World {
           vec3 reflection = mix(skyRim,skyTop,sqrt(clamp(ray.y,0.0,1.0)));
           reflection += vec3(1.0,.78,.42)*pow(max(dot(ray,sunDirection),0.0),100.0)*smoothstep(-.02,.12,sunDirection.y);
           reflection += vec3(.52,.70,1.0)*pow(max(dot(ray,-sunDirection),0.0),190.0)*smoothstep(.02,.12,-sunDirection.y);
-          outgoingLight = mix(outgoingLight,reflection,.08+.43*fresnel);
+          if (reflectK > 0.5) {
+            // real scene reflection, wobbled by the facet normal so the low-poly swell breaks it up
+            vec2 wob = faceNormal.xz * 0.055 * reflUv.w;
+            vec3 mirror = texture2DProj(reflectTex, vec4(reflUv.xy + wob, reflUv.zw)).rgb;
+            float fade = 1.0 - smoothstep(900.0, 2600.0, length(waterWorld.xz - cameraPosition.xz));
+            reflection = mix(reflection, mirror, 0.92 * fade);
+            outgoingLight = mix(outgoingLight,reflection,.16+.62*fresnel);
+          } else {
+            outgoingLight = mix(outgoingLight,reflection,.08+.43*fresnel);
+          }
           #include <opaque_fragment>
         `);
     };
@@ -358,6 +380,14 @@ export class World {
     this.sunMesh.visible = e > -0.12;
     this.moonMesh.visible = e < 0.1;
     if (this.beam) (this.beam.material as THREE.MeshBasicMaterial).opacity = 0.35 * this.nightF;
+    this.postTime?.();
+  }
+
+  private islandObjs: THREE.Object3D[] | null = null;
+  /** Show/hide the home island (terrain, sea, village...) while keeping sky, sun and clouds. */
+  setIslandVisible(v: boolean) {
+    if (!this.islandObjs) this.islandObjs = this.group.children.filter((o) => o !== this.sky && !this.clouds.includes(o as THREE.Mesh));
+    for (const o of this.islandObjs) o.visible = v;
   }
 
   // ------------------------------------------------------------ roads & village
@@ -940,7 +970,7 @@ export class World {
   update(dt: number, t: number, focus: THREE.Vector3, cam: THREE.Vector3) {
     if (this.autoTime) this.setTimeOfDay(this.tod + dt / 480);
     else this.setTimeOfDay(this.tod);
-    this.sky.position.copy(cam);if(this.aurora){this.aurora.uniforms.clock.value=t;this.aurora.uniforms.night.value=this.nightF;}
+    this.sky.position.copy(cam);if(this.aurora){this.aurora.uniforms.clock.value=t;this.aurora.uniforms.night.value=this.nightF*this.auroraK;}
     this.sun.position.copy(focus).addScaledVector(this.sunDir, this.elevation > -0.03 ? 450 : -450);
     this.sun.target.position.copy(focus);
     this.sun.target.updateMatrixWorld();
@@ -982,7 +1012,32 @@ export class World {
     }
   }
 
+  /** Turn the planar reflection on/off and set its cost (scale of the screen, frames to skip). */
+  setReflection(on: boolean, scale = 0.4, skip = 0) {
+    if (on && !this.reflection) this.reflection = new WaterReflection(scale);
+    this.reflection?.configure(scale, skip);
+    this.reflEnabled = on;
+    this.reflU.reflectK.value = on ? 1 : 0;
+  }
+
+  /** Called once per frame before the main render. Skips itself when the reflection would not be visible. */
+  renderReflection(renderer: THREE.WebGLRenderer, scene: THREE.Scene, camera: THREE.PerspectiveCamera, size: THREE.Vector2) {
+    const r = this.reflection;
+    if (!r || !this.reflEnabled || !this.sea.visible || !this.group.visible) return;
+    // very high up the mirror is just a blur; save the whole extra pass
+    if (camera.position.y > 650) {
+      this.reflU.reflectK.value = 0.4;
+      return;
+    }
+    this.reflU.reflectK.value = 1;
+    r.resize(size.x, size.y);
+    r.render(renderer, scene, camera, this.sea.position.y, [this.sea], this.sky);
+    this.reflU.reflectTex.value = r.texture;
+    this.reflU.reflectMat.value.copy(r.matrix);
+  }
+
   dispose() {
+    this.reflection?.dispose();
     this.ownDisposables.forEach((d) => d.dispose());
     this.group.traverse((o) => {
       const m = o as THREE.Mesh;

@@ -296,3 +296,9 @@ Open ideas: <list>
 
 ## 16. DEFINITION OF DONE (v0.1)
 Loading → cinematic → menu → free-roam works end-to-end, all 15 achievements reachable, 24 rings + fish placed, day/night works, all keys in section 6 work, `npm run build` succeeds, and a first-time player can take off within 60 seconds without reading anything but the on-screen hints.
+
+---
+
+## Addendum: Black Dog War (opt-in)
+
+The "No enemies. No fail state." pillar still defines Free Flight, Road Trip and the default menu mood. **Black Dog War** is an explicit, opt-in action mode chosen from Play Now → mode select. It adds raiders, estates to destroy, a radar scope, a bomb-drop cinematic camera and a lose state. Keep it visually consistent (low-poly, warm palette, cat/dog cartoon tone, no gore) and never let it leak into the peaceful modes.

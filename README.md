@@ -47,6 +47,20 @@ The game saves road stamps, achievements, and your best patrol score in your bro
 
 **Gamepad** players can steer with the left stick, adjust throttle with the triggers, boost with A, and swap vehicles with Back. In Sky Patrol, use RB and Y for fire and rockets.
 
+## Play flow
+
+**Play Now → choose a mode → choose options → launch.** Four modes: Free Flight, Road Trip, Sky Patrol (all peaceful or light) and **Black Dog War** (opt-in action). Each mode shows its goal and controls before you fly.
+
+## Black Dog War (opt-in action mode)
+
+Black Dog raiders attack Sunny Whisker Village at random; you defend it, bomb their estates and shoot down the ALPHA DOG. Five realms, a Hangar for plane upgrades, a Village Builder for defences, and a local leaderboard.
+
+- **Radar scope** (bottom-left): enemies (red), estates (yellow), missiles, crates; spoken-style callouts such as "3 hostiles inbound — north-east, 1.4 km" with a ping.
+- **Bomb-drop camera**: dropping a bomb from height cuts to a slow-motion chase of the bomb and a swing round the blast. Toggle in Settings.
+- **Water reflections**: a real mirrored-camera pass makes the sea and lake reflect the village, fire and your plane (off on Low quality and on phones unless Quality is High).
+- Free Flight, Road Trip and Sky Patrol stay peaceful; the original "no enemies" mood is unchanged outside this mode.
+- Cloud save and online leaderboard are optional: build with `VITE_WAR_API=1` if you provide `/api/save` and `/api/scores`. Everything works offline from localStorage.
+
 ## Whisker FM
 
 Open **FM → Tune** to load a YouTube, Spotify, or Twitch link, or pick an MP3, WAV, or OGG from your device. Press **Play** and switch between the mini TV and radio bar. Click the game canvas to return to flying.

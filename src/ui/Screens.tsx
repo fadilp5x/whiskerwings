@@ -1,6 +1,5 @@
 import { useEffect, useState } from "react";
 
-import type { Activity } from "../game/Game";
 export function CatLogo({ size = 110 }: { size?: number }) {
   return (
     <svg width={size} height={size} viewBox="0 0 120 120" aria-hidden>
@@ -242,104 +241,60 @@ export function Intro({ onDone }: { onDone: () => void }) {
 export function Menu({
   onPlay,
   onPanel,
+  onWar,
   unlocked,
   total,
 }: {
-  onPlay: (air: boolean, activity: Activity) => void;
+  onWar?: () => void;
+  onPlay: () => void;
   onPanel: (p: "controls" | "settings" | "credits" | "achievements") => void;
   unlocked: number;
   total: number;
 }) {
-  const [activity, setActivity] = useState<Activity>("flight");
   useEffect(() => {
     const k = (e: KeyboardEvent) => {
-      if (
-        e.code === "Enter" &&
-        !(e.target as Element)?.closest?.("select,button,a")
-      )
-        onPlay(false, activity);
+      if (e.code === "Enter" && !(e.target as Element)?.closest?.("select,button,a")) onPlay();
     };
     window.addEventListener("keydown", k);
     return () => window.removeEventListener("keydown", k);
-  }, [onPlay, activity]);
+  }, [onPlay]);
   return (
     <div
       className="island-menu fixed inset-0 z-30 flex items-center"
-      style={{
-        background:
-          "linear-gradient(90deg, rgba(8,12,30,0.78) 0%, rgba(8,12,30,0.35) 45%, transparent 70%)",
-      }}
+      style={{ background: "linear-gradient(90deg, rgba(8,12,30,0.78) 0%, rgba(8,12,30,0.35) 45%, transparent 70%)" }}
     >
       <div className="anim-slideUp ml-[6vw] flex w-[min(86vw,440px)] flex-col gap-3">
         <div className="flex items-center gap-3">
           <CatLogo size={72} />
-          <div>
-            <h1 className="title-gradient text-5xl font-bold leading-none sm:text-6xl">
-              WHISKER
-              <br />
-              WINGS
-            </h1>
-          </div>
+          <h1 className="title-gradient text-5xl font-bold leading-none sm:text-6xl">
+            WHISKER
+            <br />
+            WINGS
+          </h1>
         </div>
-        <div className="activity-tabs" aria-label="Choose your outing">
-          {(["flight", "road", "patrol"] as const).map((a, i) => (
-            <button
-              key={a}
-              aria-pressed={activity === a}
-              onClick={() => setActivity(a)}
-            >
-              {["Free Flight", "Road Trip", "Sky Patrol"][i]}
-            </button>
-          ))}
-        </div>
-        <p className="outing-copy">
-          {activity === "flight"
-            ? "Fly the sunflower-yellow plane over Sunny Whisker Village."
-            : activity === "road"
-              ? "Follow the island roads and collect three stamps in Milo’s roadster."
-              : "Fly three timed waves against the island’s clockwork fleet."}
-        </p>
-        <button
-          className="btn btn-primary"
-          onClick={() => onPlay(false, activity)}
-        >
-          ▶&nbsp; PLAY NOW{" "}
-          <span className="ml-2 text-sm font-medium opacity-70">Enter</span>
+        <p className="outing-copy">A cosy low-poly flight over Sunny Whisker Village, and a war to defend it.</p>
+        <button className="btn btn-primary !py-4 !text-2xl" onClick={onPlay}>
+          ▶&nbsp; PLAY NOW <span className="ml-2 text-sm font-medium opacity-70">Enter</span>
         </button>
-        {activity === "flight" && (
-          <button className="btn" onClick={() => onPlay(true, activity)}>
-            Start airborne (skip takeoff)
-          </button>
-        )}
         <div className="grid grid-cols-2 gap-3">
-          <button className="btn" onClick={() => onPanel("controls")}>
-            🎮&nbsp; Controls
-          </button>
-          <button className="btn" onClick={() => onPanel("settings")}>
-            ⚙️&nbsp; Settings
-          </button>
-          <button className="btn" onClick={() => onPanel("achievements")}>
-            🏆&nbsp; Awards {unlocked}/{total}
-          </button>
-          <button className="btn" onClick={() => onPanel("credits")}>
-            🐾&nbsp; Credits
-          </button>
+          <button className="btn" onClick={() => onPanel("controls")}>🎮&nbsp; How to play</button>
+          <button className="btn" onClick={() => onPanel("settings")}>⚙️&nbsp; Settings</button>
+          <button className="btn" onClick={() => onPanel("achievements")}>🏆&nbsp; Awards {unlocked}/{total}</button>
+          {onWar ? (
+            <button className="btn" onClick={onWar}>🛠&nbsp; Hangar & Village</button>
+          ) : (
+            <button className="btn" onClick={() => onPanel("credits")}>🐾&nbsp; Credits</button>
+          )}
         </div>
+        <button className="pf-link" onClick={() => onPanel("credits")}>🐾 Credits</button>
       </div>
       <div className="absolute bottom-4 left-[6vw] text-sm text-white/60">
         Island Club · created by{" "}
-        <a
-          className="pointer-events-auto font-semibold text-[#ffd84a] underline"
-          href="https://github.com/fadilp5x"
-          target="_blank"
-          rel="noreferrer"
-        >
+        <a className="pointer-events-auto font-semibold text-[#ffd84a] underline" href="https://github.com/fadilp5x" target="_blank" rel="noreferrer">
           fadilp5x
         </a>
       </div>
-      <div className="absolute bottom-4 right-5 hidden text-sm text-white/60 sm:block">
-        Best with headphones 🎧 · Fullscreen: F11
-      </div>
+      <div className="absolute bottom-4 right-5 hidden text-sm text-white/60 sm:block">Best with headphones 🎧 · Fullscreen: F11</div>
     </div>
   );
 }
@@ -350,7 +305,9 @@ export function Pause({
   onMenu,
   touchPolicy,
   cycleTouch,
+  onWarRoom,
 }: {
+  onWarRoom?: () => void;
   touchPolicy: string;
   cycleTouch: () => void;
   onResume: () => void;
@@ -373,6 +330,11 @@ export function Pause({
         <button className="btn btn-primary !text-xl" onClick={onResume}>
           ▶&nbsp; Resume <span className="ml-2 text-sm opacity-70">Esc</span>
         </button>
+        {onWarRoom && (
+          <button className="btn" onClick={onWarRoom}>
+            ⚔&nbsp; War Room (upgrades · village)
+          </button>
+        )}
         <button className="btn" onClick={() => onPanel("controls")}>
           🎮&nbsp; Controls
         </button>

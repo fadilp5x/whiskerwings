@@ -21,7 +21,7 @@ try {
   );
   assert.equal(
     createHash("sha256").update(bytes).digest("hex"),
-    "c6cff292be0285ec81cf177e4fd5351851b40d4f137f199d254d0b858ca5b771",
+    "d9eb8f369f7bcdcf00d1197f0e93d789c60f4129ffb5ea86a97b635ffe9e5c3d",
   );
   const baseline = {
     30: [288, 16, 18],

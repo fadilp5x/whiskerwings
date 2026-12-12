@@ -156,7 +156,7 @@ export function TouchControls({
             "boost",
             "vehicle",
             "treat",
-            ...(activity === "patrol" ? ["fire", "rocket"] : []),
+            ...(activity === "patrol" || activity === "war" ? ["fire", "rocket"] : []),
           ] as PadControl[]
         ).map((type) => (
           <button
@@ -170,7 +170,7 @@ export function TouchControls({
                 {
                   boost: "Boost",
                   vehicle: activity === "road" ? "Plane" : "Car",
-                  treat: activity === "road" ? "Horn" : "Treat / Meow",
+                  treat: activity === "road" ? "Horn" : activity === "war" ? "Bomb" : "Treat / Meow",
                   fire: "Fire",
                   rocket: "Rocket",
                 } as Record<string, string>

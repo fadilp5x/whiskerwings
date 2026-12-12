@@ -396,6 +396,12 @@ export function SettingsPanel({
             value={settings.hints}
             onChange={(v) => set("hints", v)}
           />
+          <Toggle
+            label="Bomb-drop camera"
+            desc="Cinematic slow-motion follow-cam when you drop a bomb"
+            value={settings.bombCam}
+            onChange={(v) => set("bombCam", v)}
+          />
         </div>
       </div>
     </Modal>

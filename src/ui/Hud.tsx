@@ -167,6 +167,12 @@ export function Hud({
             ⚠ STALL
           </div>
         )}
+        {h.tower && (
+          <div className="tower-banner">
+            <small>TOWER RADIO</small>
+            <b>{h.tower}</b>
+          </div>
+        )}
       </div>
 
       {/* minimap */}
@@ -194,12 +200,6 @@ export function Hud({
       )}
       {(h.activity === "patrol" || h.activity === "war") && !h.result && (
         <div className="reticle">＋</div>
-      )}
-      {h.tower && (
-        <div className="tower-banner">
-          <small>TOWER RADIO</small>
-          <b>{h.tower}</b>
-        </div>
       )}
 
       {/* bottom-left instruments */}

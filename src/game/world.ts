@@ -3,6 +3,7 @@ import { WaterReflection } from "./reflection";
 import { buildScenery } from "./scenery";
 import { Chunked, GeoBuilder, PRIM as P } from "./geo";
 import { Particles } from "./particles";
+import { Grass } from "./grass";
 import { createPlaneModel } from "./planeModel";
 import { TAU, clamp, fbm, hash2, lerp, mulberry32, pick, smoothstep, vnoise } from "./noise";
 import {
@@ -92,6 +93,7 @@ export class World {
   private stat = new Chunked(500, 0.05);
   private glow = new Chunked(500, 0);
   private trees = new Chunked(400, 0.08);
+  grass!: Grass;
   private roads = new GeoBuilder();
   private anim: ((dt: number, t: number) => void)[] = [];
   sky!: THREE.Group;
@@ -164,6 +166,7 @@ export class World {
     this.stat.buildInto(this.group, this.vcMat, true);
     this.glow.buildInto(this.group, this.windowMat, false);
     this.trees.buildInto(this.group, this.vcMat, true);
+    this.grass = new Grass(this.group, (x, z) => this.nearRoad(x, z, 7));
     this.setTimeOfDay(this.tod);
   }
 
@@ -264,16 +267,24 @@ export class World {
           } else {
             outgoingLight = mix(outgoingLight,reflection,.08+.43*fresnel);
           }
+          // sun glitter: sparkling facets along the sun path, stylised as crisp low-poly glints
+          vec2 gc = floor(waterWorld.xz * 0.9 + vec2(shoreTime * 0.35, -shoreTime * 0.22));
+          float gr = fract(sin(dot(gc, vec2(127.1, 311.7))) * 43758.5453);
+          float gl = smoothstep(0.93, 1.0, gr) * pow(max(dot(ray, sunDirection), 0.0), 14.0) * smoothstep(0.0, 0.15, sunDirection.y);
+          outgoingLight += vec3(1.0, 0.93, 0.72) * gl * 2.2;
+          // soft scrolling swell tint so open water is never flat
+          float swell = sin(waterWorld.x * 0.045 + shoreTime * 0.5) * sin(waterWorld.z * 0.05 - shoreTime * 0.4);
+          outgoingLight *= 1.0 + swell * 0.05;
           // shallows + animated shoreline foam from a baked height map of the seabed
           float sh = texture2D(shoreTex, waterWorld.xz / 3400.0 + 0.5).r * 120.0 - 60.0;
           float shallow = smoothstep(-9.0, -0.4, sh);
           outgoingLight = mix(outgoingLight, outgoingLight * vec3(0.62, 1.25, 1.12) + vec3(0.02, 0.09, 0.07), shallow * 0.75);
-          vec2 cell = floor(waterWorld.xz * 0.35);
+          vec2 cell = floor(waterWorld.xz * 0.11);
           float rnd = fract(sin(dot(cell, vec2(12.9898, 78.233))) * 43758.5453);
           float wave = 0.5 + 0.5 * sin(shoreTime * 1.2 + sh * 2.2 + rnd * 6.28);
-          float foam = smoothstep(-2.4, -0.2, sh) * smoothstep(0.25, 0.75, wave * 0.8 + rnd * 0.35);
-          foam += smoothstep(-0.9, 0.0, sh) * 0.6;
-          outgoingLight = mix(outgoingLight, vec3(0.97, 0.99, 1.0), clamp(foam, 0.0, 1.0) * 0.85);
+          float foam = smoothstep(-1.5, -0.3, sh) * smoothstep(0.35, 0.95, wave * 0.75 + rnd * 0.2) * 0.8;
+          foam += smoothstep(-0.55, 0.0, sh) * 0.45;
+          outgoingLight = mix(outgoingLight, vec3(0.97, 0.99, 1.0), clamp(foam, 0.0, 1.0) * 0.7);
           #include <opaque_fragment>
         `);
     };
@@ -299,10 +310,14 @@ export class World {
     this.sky = new THREE.Group();
     this.skyMat = new THREE.ShaderMaterial({
       side: THREE.BackSide, depthWrite: false, fog: false,
-      uniforms: { top: { value: new THREE.Color(0x3d9bf0) }, horizon: { value: new THREE.Color(0xbfe3ff) } },
+      uniforms: { top: { value: new THREE.Color(0x3d9bf0) }, horizon: { value: new THREE.Color(0xbfe3ff) }, sunDir: { value: this.sunDir }, glow: { value: new THREE.Color(0xffd9a0) }, glowK: { value: 1 } },
       vertexShader: "varying vec3 vP; void main(){ vP=position; gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.0); }",
-      fragmentShader: `uniform vec3 top; uniform vec3 horizon; varying vec3 vP;
-        void main(){ float h=normalize(vP).y; float t=pow(clamp(h,0.0,1.0),0.5); vec3 c=mix(horizon,top,t);
+      fragmentShader: `uniform vec3 top; uniform vec3 horizon; uniform vec3 sunDir; uniform vec3 glow; uniform float glowK; varying vec3 vP;
+        void main(){ vec3 d=normalize(vP); float h=d.y; float t=pow(clamp(h,0.0,1.0),0.5); vec3 c=mix(horizon,top,t);
+          float sd=max(dot(d,sunDir),0.0);
+          float g=(pow(sd,6.0)*0.28+pow(sd,48.0)*0.5)*glowK*smoothstep(-0.15,0.1,sunDir.y);
+          c=mix(c,glow,clamp(g,0.0,0.75)*(1.0-0.5*clamp(h,0.0,1.0)));
+          c=mix(c,horizon*1.06,smoothstep(0.18,0.0,abs(h))*0.35);
           gl_FragColor=vec4(c,1.0);
           #include <colorspace_fragment>
         }`,
@@ -312,7 +327,8 @@ export class World {
     this.sky.add(dome);
     this.sunMesh = new THREE.Mesh(new THREE.SphereGeometry(95, 14, 10), new THREE.MeshBasicMaterial({ color: 0xfff2c0, fog: false }));
     const halo = new THREE.Mesh(new THREE.SphereGeometry(190, 14, 10), new THREE.MeshBasicMaterial({ color: 0xffe9a8, fog: false, transparent: true, opacity: 0.18, depthWrite: false }));
-    this.sunMesh.add(halo);
+    const halo2 = new THREE.Mesh(new THREE.SphereGeometry(330, 14, 10), new THREE.MeshBasicMaterial({ color: 0xffd48a, fog: false, transparent: true, opacity: 0.08, depthWrite: false }));
+    this.sunMesh.add(halo, halo2);
     this.moonMesh = new THREE.Mesh(new THREE.SphereGeometry(65, 12, 10), new THREE.MeshBasicMaterial({ color: 0xe6edff, fog: false }));
     this.sky.add(this.sunMesh, this.moonMesh);
     const sp = new Float32Array(900 * 3);
@@ -469,6 +485,15 @@ export class World {
       b.cone(2.0 * s, 3.4 * s, 0x47a05c, x, y + 7 * s, z, 6);
       if (collide) this.hash.add({ x, z, r: 2.4 * s, top: y + 10 * s, soft: true });
     } else if (kind === "round") {
+      if (rng() < 0.22) {
+        // slim birch: pale trunk, tall narrow light-green crown
+        b.cyl(0.38 * s, 4.4 * s, 0xe6e1d3, x, y, z, 6);
+        const bc = pick(rng, [0x9ccc65, 0xaed581, 0xc5e17a]);
+        b.ico(2.3 * s, bc, x, y + 6.4 * s, z, 0, { sy: 5.2 * s });
+        b.ico(1.6 * s, bc, x + 0.6 * s, y + 8.4 * s, z - 0.4 * s, 0);
+        if (collide) this.hash.add({ x, z, r: 2.2 * s, top: y + 9.4 * s, soft: true });
+        return;
+      }
       b.cyl(0.55 * s, 3.4 * s, 0x7a5232, x, y, z, 6);
       const fc = rng() < 0.07 ? pick(rng, [0xe8863a, 0xd9553d, 0xf0b93a]) : pick(rng, FOLIAGE);
       b.ico(3.3 * s, fc, x, y + 5.2 * s, z, 0, { sy: 6.2 * s });
@@ -1010,6 +1035,7 @@ export class World {
     this.sun.target.updateMatrixWorld();
     for (const f of this.anim) f(dt, t);
 
+    this.grass?.update(t, cam);
     // clouds drift + wrap
     for (const c of this.clouds) {
       c.position.x += this.wind.x * 2 * dt;

@@ -625,3 +625,11 @@ body:has(.flight-pad) .island-tools {
 }
 
 body { touch-action: pan-y; }
+
+/* tower radio sits inside the compass stack so it can never overlap the ring/waypoint chip */
+.hud-bearing .tower-banner {
+  position: static;
+  transform: none;
+  max-width: min(440px, 70vw);
+  margin-top: 2px;
+}

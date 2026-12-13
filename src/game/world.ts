@@ -3,6 +3,7 @@ import { WaterReflection } from "./reflection";
 import { buildScenery } from "./scenery";
 import { Chunked, GeoBuilder, PRIM as P } from "./geo";
 import { Particles } from "./particles";
+import { Grass } from "./grass";
 import { createPlaneModel } from "./planeModel";
 import { TAU, clamp, fbm, hash2, lerp, mulberry32, pick, smoothstep, vnoise } from "./noise";
 import {
@@ -92,6 +93,7 @@ export class World {
   private stat = new Chunked(500, 0.05);
   private glow = new Chunked(500, 0);
   private trees = new Chunked(400, 0.08);
+  grass!: Grass;
   private roads = new GeoBuilder();
   private anim: ((dt: number, t: number) => void)[] = [];
   sky!: THREE.Group;
@@ -164,6 +166,7 @@ export class World {
     this.stat.buildInto(this.group, this.vcMat, true);
     this.glow.buildInto(this.group, this.windowMat, false);
     this.trees.buildInto(this.group, this.vcMat, true);
+    this.grass = new Grass(this.group, (x, z) => this.nearRoad(x, z, 7));
     this.setTimeOfDay(this.tod);
   }
 
@@ -482,6 +485,15 @@ export class World {
       b.cone(2.0 * s, 3.4 * s, 0x47a05c, x, y + 7 * s, z, 6);
       if (collide) this.hash.add({ x, z, r: 2.4 * s, top: y + 10 * s, soft: true });
     } else if (kind === "round") {
+      if (rng() < 0.22) {
+        // slim birch: pale trunk, tall narrow light-green crown
+        b.cyl(0.38 * s, 4.4 * s, 0xe6e1d3, x, y, z, 6);
+        const bc = pick(rng, [0x9ccc65, 0xaed581, 0xc5e17a]);
+        b.ico(2.3 * s, bc, x, y + 6.4 * s, z, 0, { sy: 5.2 * s });
+        b.ico(1.6 * s, bc, x + 0.6 * s, y + 8.4 * s, z - 0.4 * s, 0);
+        if (collide) this.hash.add({ x, z, r: 2.2 * s, top: y + 9.4 * s, soft: true });
+        return;
+      }
       b.cyl(0.55 * s, 3.4 * s, 0x7a5232, x, y, z, 6);
       const fc = rng() < 0.07 ? pick(rng, [0xe8863a, 0xd9553d, 0xf0b93a]) : pick(rng, FOLIAGE);
       b.ico(3.3 * s, fc, x, y + 5.2 * s, z, 0, { sy: 6.2 * s });
@@ -1023,6 +1035,7 @@ export class World {
     this.sun.target.updateMatrixWorld();
     for (const f of this.anim) f(dt, t);
 
+    this.grass?.update(t, cam);
     // clouds drift + wrap
     for (const c of this.clouds) {
       c.position.x += this.wind.x * 2 * dt;

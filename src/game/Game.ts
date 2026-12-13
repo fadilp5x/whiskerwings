@@ -405,6 +405,7 @@ export class Game {
 
   async init(progress: (p: number, label: string) => void) {
     await this.world.build((p, l) => progress(p * 0.8, l));
+    this.world.grass.setEnabled(this.settings.quality !== "low");
     if (this.disposed) return;
     progress(0.84, "Waking up the villagers…");
     await new Promise((r) => setTimeout(r, 0));
@@ -640,6 +641,7 @@ export class Game {
           : Math.min(window.devicePixelRatio, 2);
     this.renderer.setPixelRatio(touchDetected() ? Math.min(pr, 1.5) : pr);
     this.post.configure(s.quality, touchDetected());
+    this.world.grass?.setEnabled(s.quality !== "low");
     this.world.sun.castShadow = s.quality !== "low";
     const size = touchDetected() ? 1024 : s.quality === "high" ? 4096 : 2048;
     if (this.world.sun.shadow.mapSize.x !== size) {

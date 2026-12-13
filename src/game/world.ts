@@ -264,6 +264,14 @@ export class World {
           } else {
             outgoingLight = mix(outgoingLight,reflection,.08+.43*fresnel);
           }
+          // sun glitter: sparkling facets along the sun path, stylised as crisp low-poly glints
+          vec2 gc = floor(waterWorld.xz * 0.9 + vec2(shoreTime * 0.35, -shoreTime * 0.22));
+          float gr = fract(sin(dot(gc, vec2(127.1, 311.7))) * 43758.5453);
+          float gl = smoothstep(0.93, 1.0, gr) * pow(max(dot(ray, sunDirection), 0.0), 14.0) * smoothstep(0.0, 0.15, sunDirection.y);
+          outgoingLight += vec3(1.0, 0.93, 0.72) * gl * 2.2;
+          // soft scrolling swell tint so open water is never flat
+          float swell = sin(waterWorld.x * 0.045 + shoreTime * 0.5) * sin(waterWorld.z * 0.05 - shoreTime * 0.4);
+          outgoingLight *= 1.0 + swell * 0.05;
           // shallows + animated shoreline foam from a baked height map of the seabed
           float sh = texture2D(shoreTex, waterWorld.xz / 3400.0 + 0.5).r * 120.0 - 60.0;
           float shallow = smoothstep(-9.0, -0.4, sh);
@@ -299,10 +307,14 @@ export class World {
     this.sky = new THREE.Group();
     this.skyMat = new THREE.ShaderMaterial({
       side: THREE.BackSide, depthWrite: false, fog: false,
-      uniforms: { top: { value: new THREE.Color(0x3d9bf0) }, horizon: { value: new THREE.Color(0xbfe3ff) } },
+      uniforms: { top: { value: new THREE.Color(0x3d9bf0) }, horizon: { value: new THREE.Color(0xbfe3ff) }, sunDir: { value: this.sunDir }, glow: { value: new THREE.Color(0xffd9a0) }, glowK: { value: 1 } },
       vertexShader: "varying vec3 vP; void main(){ vP=position; gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.0); }",
-      fragmentShader: `uniform vec3 top; uniform vec3 horizon; varying vec3 vP;
-        void main(){ float h=normalize(vP).y; float t=pow(clamp(h,0.0,1.0),0.5); vec3 c=mix(horizon,top,t);
+      fragmentShader: `uniform vec3 top; uniform vec3 horizon; uniform vec3 sunDir; uniform vec3 glow; uniform float glowK; varying vec3 vP;
+        void main(){ vec3 d=normalize(vP); float h=d.y; float t=pow(clamp(h,0.0,1.0),0.5); vec3 c=mix(horizon,top,t);
+          float sd=max(dot(d,sunDir),0.0);
+          float g=(pow(sd,6.0)*0.28+pow(sd,48.0)*0.5)*glowK*smoothstep(-0.15,0.1,sunDir.y);
+          c=mix(c,glow,clamp(g,0.0,0.75)*(1.0-0.5*clamp(h,0.0,1.0)));
+          c=mix(c,horizon*1.06,smoothstep(0.18,0.0,abs(h))*0.35);
           gl_FragColor=vec4(c,1.0);
           #include <colorspace_fragment>
         }`,
@@ -312,7 +324,8 @@ export class World {
     this.sky.add(dome);
     this.sunMesh = new THREE.Mesh(new THREE.SphereGeometry(95, 14, 10), new THREE.MeshBasicMaterial({ color: 0xfff2c0, fog: false }));
     const halo = new THREE.Mesh(new THREE.SphereGeometry(190, 14, 10), new THREE.MeshBasicMaterial({ color: 0xffe9a8, fog: false, transparent: true, opacity: 0.18, depthWrite: false }));
-    this.sunMesh.add(halo);
+    const halo2 = new THREE.Mesh(new THREE.SphereGeometry(330, 14, 10), new THREE.MeshBasicMaterial({ color: 0xffd48a, fog: false, transparent: true, opacity: 0.08, depthWrite: false }));
+    this.sunMesh.add(halo, halo2);
     this.moonMesh = new THREE.Mesh(new THREE.SphereGeometry(65, 12, 10), new THREE.MeshBasicMaterial({ color: 0xe6edff, fog: false }));
     this.sky.add(this.sunMesh, this.moonMesh);
     const sp = new Float32Array(900 * 3);

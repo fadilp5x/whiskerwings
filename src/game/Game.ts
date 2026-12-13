@@ -1797,6 +1797,8 @@ export class Game {
       else if (this.camMode === 1) off.set(0, 9, 36);
       else off.set(0, 3.1, 3.4);
       off.multiplyScalar(this.zoom);
+      // pull back a little with speed so fast flight feels fast and the plane stays framed
+      if (this.camMode !== 2) off.z *= 1 + 0.14 * clamp(f.speed / 70, 0, 1);
       if (this.lookBack) off.z *= -1;
       // free-look orbit
       const orbit = this.tmpQ.setFromEuler(

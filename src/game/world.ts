@@ -4,6 +4,7 @@ import { buildScenery } from "./scenery";
 import { Chunked, GeoBuilder, PRIM as P } from "./geo";
 import { Particles } from "./particles";
 import { Grass } from "./grass";
+import { Aurora } from "./aurora";
 import { setConeOpacity, softCone } from "./lightcone";
 import { buildWaterfall, type FallSite } from "./waterfall";
 import { createPlaneModel } from "./planeModel";
@@ -100,7 +101,7 @@ export class World {
   private roads = new GeoBuilder();
   private anim: ((dt: number, t: number) => void)[] = [];
   sky!: THREE.Group;
-  aurora?:THREE.ShaderMaterial;
+  aurora?: Aurora;
   skyMat!: THREE.ShaderMaterial;
   sunMesh!: THREE.Mesh;
   moonMesh!: THREE.Mesh;
@@ -376,24 +377,9 @@ export class World {
     sg.setAttribute("position", new THREE.BufferAttribute(sp, 3));
     this.stars = new THREE.Points(sg, new THREE.PointsMaterial({ color: 0xffffff, size: 2.2, sizeAttenuation: false, fog: false, transparent: true, opacity: 0, depthWrite: false }));
     this.sky.add(this.stars);
-    // A transparent northern curtain follows the existing sky and day/night clock.
-    const ribbon = new THREE.PlaneGeometry(2300, 410, 96, 8);
-    const aurora = new THREE.ShaderMaterial({
-      transparent: true,
-      depthWrite: false,
-      fog: false,
-      side: THREE.DoubleSide,
-      blending: THREE.AdditiveBlending,
-      uniforms: { clock: { value: 0 }, night: { value: 0 } },
-      vertexShader: `varying vec2 v;uniform float clock;void main(){v=uv;vec3 p=position;p.y+=90.*sin(uv.x*10.+clock*.09)+28.*sin(uv.x*28.-clock*.05);p.z+=100.*sin(uv.x*8.);gl_Position=projectionMatrix*modelViewMatrix*vec4(p,1.);}`,
-      fragmentShader: `varying vec2 v;uniform float clock,night;void main(){float veil=smoothstep(0.,.13,v.y)*pow(1.-v.y,2.)*sin(v.x*3.14159);float ripple=.6+.4*sin(68.*v.x+sin(24.*v.x)+clock*.1);gl_FragColor=vec4(mix(vec3(.09,.78,.48),vec3(.49,.29,.84),v.y),night*.6*veil*ripple);}`,
-    });
-    const curtain = new THREE.Mesh(ribbon, aurora);
-    curtain.position.set(0, 520, -1950);
-    curtain.renderOrder = -2;
-    this.sky.add(curtain);
-    this.aurora = aurora;
-    this.ownDisposables.push(aurora);
+    // Northern lights: layered folded curtains (see aurora.ts)
+    this.aurora = new Aurora(this.sky);
+    this.ownDisposables.push(this.aurora);
     this.group.add(this.sky);
 
     // clouds
@@ -1045,7 +1031,7 @@ export class World {
   update(dt: number, t: number, focus: THREE.Vector3, cam: THREE.Vector3) {
     if (this.autoTime) this.setTimeOfDay(this.tod + dt / 480);
     else this.setTimeOfDay(this.tod);
-    this.sky.position.copy(cam);if(this.aurora){this.aurora.uniforms.clock.value=t;this.aurora.uniforms.night.value=this.nightF*this.auroraK;}
+    this.sky.position.copy(cam);this.aurora?.update(t, this.nightF * this.auroraK);
     this.shoreU.shoreTime.value = t;
     // Shadow rig: tight frustum near the ground (sharper), wider when high; origin snapped to shadow texels
     // so shadows stay put instead of shimmering as the plane moves.

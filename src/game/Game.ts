@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import { Post } from "./post";
 import { AudioEngine, STATIONS } from "./audio";
 import { Roadster, STAMPS } from "./car";
 import { SkyPatrol } from "./patrol";
@@ -223,6 +224,7 @@ export class Game {
   paused = false;
   settings: Settings = { ...DEFAULT_SETTINGS };
   private drawSize = new THREE.Vector2();
+  private post!: Post;
   private bombBlend = 0;
   private bombOrbit = 0;
   renderer: THREE.WebGLRenderer;
@@ -322,8 +324,11 @@ export class Game {
       });
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    this.renderer.toneMapping = THREE.NeutralToneMapping;
+    this.renderer.toneMappingExposure = 1.0;
     this.scene.add(this.particles.points);
     this.world = new World(this.scene, this.particles);
+    this.post = new Post(this.renderer, this.scene, this.camera);
     this.life = new Life(this.scene, this.particles);
     this.pickups = new Pickups(this.scene, this.particles);
     this.plane = createPlaneModel();
@@ -634,6 +639,7 @@ export class Game {
           ? Math.min(window.devicePixelRatio, 1.5)
           : Math.min(window.devicePixelRatio, 2);
     this.renderer.setPixelRatio(touchDetected() ? Math.min(pr, 1.5) : pr);
+    this.post.configure(s.quality, touchDetected());
     this.world.sun.castShadow = s.quality !== "low";
     const size = touchDetected() ? 1024 : s.quality === "high" ? 4096 : 2048;
     if (this.world.sun.shadow.mapSize.x !== size) {
@@ -1057,7 +1063,14 @@ export class Game {
     }
     this.renderer.getDrawingBufferSize(this.drawSize);
     this.world.renderReflection(this.renderer, this.scene, this.camera, this.drawSize);
-    this.renderer.render(this.scene, this.camera);
+    {
+      const w = this.world;
+      const e = w.elevation;
+      const golden = Math.max(0, 1 - Math.abs(e - 0.12) / 0.2);
+      this.renderer.toneMappingExposure = 0.95 + 0.1 * (1 - w.nightF);
+      this.post.setMood(w.nightF, golden, Math.min(1, Math.max(0, (1 - this.atmos.visibility) * 1.3)));
+    }
+    this.post.render(dt);
     if (this.shotReq) this.takeShot();
     this.input.endFrame();
   };
@@ -2176,6 +2189,7 @@ export class Game {
     const w = window.innerWidth,
       h = window.innerHeight;
     this.renderer.setSize(w, h, false);
+    this.post?.setSize(w, h, this.renderer.getPixelRatio());
     this.camera.aspect = w / h;
     this.camera.updateProjectionMatrix();
     this.particles.setScale(h * this.renderer.getPixelRatio());

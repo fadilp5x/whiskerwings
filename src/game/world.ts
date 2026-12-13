@@ -1,5 +1,6 @@
 import * as THREE from "three";
 import { WaterReflection } from "./reflection";
+import { buildScenery } from "./scenery";
 import { Chunked, GeoBuilder, PRIM as P } from "./geo";
 import { Particles } from "./particles";
 import { createPlaneModel } from "./planeModel";
@@ -105,6 +106,7 @@ export class World {
   /** planar reflection of the scene for the sea and lakes; null until enabled */
   reflection: WaterReflection | null = null;
   private reflEnabled = false;
+  private shoreU = { shoreTex: { value: null as THREE.Texture | null }, shoreTime: { value: 0 } };
   private reflU = { reflectTex: { value: null as THREE.Texture | null }, reflectMat: { value: new THREE.Matrix4() }, reflectK: { value: 0 } };
   private seaPos!: Float32Array;
   private seaBase!: Float32Array;
@@ -126,7 +128,8 @@ export class World {
     const c = this.sun.shadow.camera;
     c.left = -170; c.right = 170; c.top = 170; c.bottom = -170; c.near = 10; c.far = 950;
     this.sun.shadow.bias = -0.0004;
-    this.sun.shadow.normalBias = 0.6;
+    this.sun.shadow.normalBias = 0.5;
+    this.sun.shadow.radius = 2.5;
     scene.add(this.hemi, this.sun, this.sun.target);
     scene.fog = new THREE.Fog(0xbfe3ff, 260, 2300);
   }
@@ -153,6 +156,7 @@ export class World {
     await tick();
     this.buildLandmarks();
     this.buildFarm();
+    buildScenery({ material: this.vcMat, group: this.group, anim: this.anim, night: () => this.nightF, addCollider: (x, z, r, top) => this.hash.add({ x, z, r, top, soft: false }) });
     progress(0.92, "Polishing the pixels…");
     await tick();
     const roadMesh = this.roads.build(this.vcMat, false);
@@ -233,13 +237,15 @@ export class World {
       shader.uniforms.skyTop = this.skyMat.uniforms.top;
       shader.uniforms.skyRim = this.skyMat.uniforms.horizon;
       shader.uniforms.sunDirection = { value: this.sunDir };
+      shader.uniforms.shoreTex = this.shoreU.shoreTex;
+      shader.uniforms.shoreTime = this.shoreU.shoreTime;
       shader.uniforms.reflectTex = this.reflU.reflectTex;
       shader.uniforms.reflectMat = this.reflU.reflectMat;
       shader.uniforms.reflectK = this.reflU.reflectK;
       shader.vertexShader = "varying vec3 waterWorld; varying vec4 reflUv; uniform mat4 reflectMat;\n" + shader.vertexShader.replace(
         "#include <worldpos_vertex>", "#include <worldpos_vertex>\nwaterWorld=(modelMatrix*vec4(transformed,1.0)).xyz; reflUv=reflectMat*vec4(waterWorld,1.0);"
       );
-      shader.fragmentShader = "varying vec3 waterWorld; varying vec4 reflUv; uniform vec3 skyTop, skyRim, sunDirection; uniform sampler2D reflectTex; uniform float reflectK;\n" +
+      shader.fragmentShader = "varying vec3 waterWorld; varying vec4 reflUv; uniform vec3 skyTop, skyRim, sunDirection; uniform sampler2D reflectTex; uniform float reflectK; uniform sampler2D shoreTex; uniform float shoreTime;\n" +
         shader.fragmentShader.replace("#include <opaque_fragment>", `
           vec3 viewRay = normalize(waterWorld-cameraPosition);
           vec3 faceNormal = normalize(cross(dFdx(waterWorld),dFdy(waterWorld)));
@@ -258,9 +264,20 @@ export class World {
           } else {
             outgoingLight = mix(outgoingLight,reflection,.08+.43*fresnel);
           }
+          // shallows + animated shoreline foam from a baked height map of the seabed
+          float sh = texture2D(shoreTex, waterWorld.xz / 3400.0 + 0.5).r * 120.0 - 60.0;
+          float shallow = smoothstep(-9.0, -0.4, sh);
+          outgoingLight = mix(outgoingLight, outgoingLight * vec3(0.62, 1.25, 1.12) + vec3(0.02, 0.09, 0.07), shallow * 0.75);
+          vec2 cell = floor(waterWorld.xz * 0.35);
+          float rnd = fract(sin(dot(cell, vec2(12.9898, 78.233))) * 43758.5453);
+          float wave = 0.5 + 0.5 * sin(shoreTime * 1.2 + sh * 2.2 + rnd * 6.28);
+          float foam = smoothstep(-2.4, -0.2, sh) * smoothstep(0.25, 0.75, wave * 0.8 + rnd * 0.35);
+          foam += smoothstep(-0.9, 0.0, sh) * 0.6;
+          outgoingLight = mix(outgoingLight, vec3(0.97, 0.99, 1.0), clamp(foam, 0.0, 1.0) * 0.85);
           #include <opaque_fragment>
         `);
     };
+    this.bakeShore();
     const geo = new THREE.PlaneGeometry(3400, 3400, 100, 100);
     geo.rotateX(-Math.PI / 2);
     this.seaGeo = geo;
@@ -971,8 +988,25 @@ export class World {
     if (this.autoTime) this.setTimeOfDay(this.tod + dt / 480);
     else this.setTimeOfDay(this.tod);
     this.sky.position.copy(cam);if(this.aurora){this.aurora.uniforms.clock.value=t;this.aurora.uniforms.night.value=this.nightF*this.auroraK;}
-    this.sun.position.copy(focus).addScaledVector(this.sunDir, this.elevation > -0.03 ? 450 : -450);
-    this.sun.target.position.copy(focus);
+    this.shoreU.shoreTime.value = t;
+    // Shadow rig: tight frustum near the ground (sharper), wider when high; origin snapped to shadow texels
+    // so shadows stay put instead of shimmering as the plane moves.
+    const ext = THREE.MathUtils.clamp(100 + Math.max(0, focus.y - 20) * 0.9, 110, 240);
+    const sc = this.sun.shadow.camera;
+    if (Math.abs(sc.right - ext) > 6) {
+      sc.left = -ext; sc.right = ext; sc.top = ext; sc.bottom = -ext;
+      sc.updateProjectionMatrix();
+    }
+    const L = this.sunDir.clone().multiplyScalar(this.elevation > -0.03 ? 1 : -1).normalize();
+    const rightV = new THREE.Vector3().crossVectors(new THREE.Vector3(0, 1, 0), L).normalize();
+    const upV = new THREE.Vector3().crossVectors(L, rightV).normalize();
+    const texel = (2 * ext) / this.sun.shadow.mapSize.x;
+    const fx = focus.dot(rightV), fy = focus.dot(upV);
+    const snapped = focus.clone()
+      .addScaledVector(rightV, Math.round(fx / texel) * texel - fx)
+      .addScaledVector(upV, Math.round(fy / texel) * texel - fy);
+    this.sun.position.copy(snapped).addScaledVector(this.sunDir, this.elevation > -0.03 ? 450 : -450);
+    this.sun.target.position.copy(snapped);
     this.sun.target.updateMatrixWorld();
     for (const f of this.anim) f(dt, t);
 
@@ -1010,6 +1044,27 @@ export class World {
         this.particles.emit(f.x, f.y - 1.6 * s, f.z, Math.cos(a) * sp, (7 + rs() * 2) * s + 2, Math.sin(a) * sp, 1.6, 1.0 * s + 0.4, 0.75, 0.92, 1, 0.8, 14, 0.1, 0.3);
       }
     }
+  }
+
+  /** Bake terrain height (clamped around the waterline) into a texture so the sea can draw shallows and foam. */
+  private bakeShore() {
+    const N = 256, EXT = 3400;
+    const data = new Uint8Array(N * N * 4);
+    for (let j = 0; j < N; j++) {
+      for (let i = 0; i < N; i++) {
+        const h = heightAt((i / (N - 1) - 0.5) * EXT, (j / (N - 1) - 0.5) * EXT);
+        const v = Math.round(((Math.max(-60, Math.min(60, h)) + 60) / 120) * 255);
+        const o = (j * N + i) * 4;
+        data[o] = v; data[o + 1] = v; data[o + 2] = v; data[o + 3] = 255;
+      }
+    }
+    const tex = new THREE.DataTexture(data, N, N, THREE.RGBAFormat);
+    tex.magFilter = THREE.LinearFilter;
+    tex.minFilter = THREE.LinearFilter;
+    tex.wrapS = tex.wrapT = THREE.ClampToEdgeWrapping;
+    tex.needsUpdate = true;
+    this.shoreU.shoreTex.value = tex;
+    this.ownDisposables.push(tex);
   }
 
   /** Turn the planar reflection on/off and set its cost (scale of the screen, frames to skip). */

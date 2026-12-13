@@ -260,10 +260,18 @@ export function Hud({
             🛩️ <b>{h.assist ? "Assist" : "Pilot"}</b>
             <span className="text-xs text-white/50">F</span>
           </div>
-          <div className="chip">
-            {h.lights ? "💡" : "🔦"}{" "}
+          <button
+            type="button"
+            aria-label="Toggle landing lights and searchlight"
+            className={`chip pointer-events-auto cursor-pointer ${h.lights ? "!bg-yellow-400/35" : ""}`}
+            onClick={() => {
+              window.dispatchEvent(new KeyboardEvent("keydown", { code: "KeyL", key: "l" }));
+              window.dispatchEvent(new KeyboardEvent("keyup", { code: "KeyL", key: "l" }));
+            }}
+          >
+            {h.lights ? "💡" : "🔦"} <b>{h.lights ? "Lights" : "Lights off"}</b>{" "}
             <span className="text-xs text-white/50">L</span>
-          </div>
+          </button>
           <div className="chip">
             😺 <span className="text-xs text-white/50">H</span>
           </div>

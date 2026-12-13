@@ -4,6 +4,8 @@ import { buildScenery } from "./scenery";
 import { Chunked, GeoBuilder, PRIM as P } from "./geo";
 import { Particles } from "./particles";
 import { Grass } from "./grass";
+import { setConeOpacity, softCone } from "./lightcone";
+import { buildWaterfall, type FallSite } from "./waterfall";
 import { createPlaneModel } from "./planeModel";
 import { TAU, clamp, fbm, hash2, lerp, mulberry32, pick, smoothstep, vnoise } from "./noise";
 import {
@@ -94,6 +96,7 @@ export class World {
   private glow = new Chunked(500, 0);
   private trees = new Chunked(400, 0.08);
   grass!: Grass;
+  fallSite: FallSite | null = null;
   private roads = new GeoBuilder();
   private anim: ((dt: number, t: number) => void)[] = [];
   sky!: THREE.Group;
@@ -159,6 +162,7 @@ export class World {
     this.buildLandmarks();
     this.buildFarm();
     buildScenery({ material: this.vcMat, group: this.group, anim: this.anim, night: () => this.nightF, addCollider: (x, z, r, top) => this.hash.add({ x, z, r, top, soft: false }) });
+    this.fallSite = buildWaterfall({ group: this.group, anim: this.anim, night: () => this.nightF, tree: (x, z, s, k) => this.tree(x, z, s, k), blocked: (x, z) => this.nearRoad(x, z, 10), dispose: this.ownDisposables });
     progress(0.92, "Polishing the pixels…");
     await tick();
     const roadMesh = this.roads.build(this.vcMat, false);
@@ -172,7 +176,7 @@ export class World {
 
   // ------------------------------------------------------------ terrain
   private buildTerrain() {
-    const SEG = 260;
+    const SEG = 320;
     const size = WORLD_HALF * 2;
     const step = size / SEG;
     const hs = new Float32Array((SEG + 1) * (SEG + 1));
@@ -181,38 +185,62 @@ export class World {
     const tris = SEG * SEG * 2;
     const pos = new Float32Array(tris * 9);
     const col = new Float32Array(tris * 9);
-    let o = 0;
+    const nor = new Float32Array(tris * 9);
+    const W = SEG + 1;
+    // smooth per-vertex normals + colours from the height grid: no more one-colour-per-triangle felt
+    const vn = new Float32Array(W * W * 3);
+    const vc = new Float32Array(W * W * 3);
     const c = new THREE.Color();
     const c2 = new THREE.Color();
-    const put = (ax: number, ay: number, az: number, bx: number, by: number, bz: number, cx: number, cy: number, cz: number) => {
-      pos.set([ax, ay, az, bx, by, bz, cx, cy, cz], o * 9);
-      const mx = (ax + bx + cx) / 3, my = (ay + by + cy) / 3, mz = (az + bz + cz) / 3;
-      const ux = bx - ax, uy = by - ay, uz = bz - az, vx = cx - ax, vy = cy - ay, vz = cz - az;
-      const nx = uy * vz - uz * vy, ny = uz * vx - ux * vz, nz = ux * vy - uy * vx;
-      const nl = Math.hypot(nx, ny, nz) || 1;
-      this.terrainColor(my, ny / nl, mx, mz, c, c2);
-      const k = 0.96 + hash2(mx * 0.37, mz * 0.53) * 0.08;
-      for (let q = 0; q < 3; q++) { col[o * 9 + q * 3] = c.r * k; col[o * 9 + q * 3 + 1] = c.g * k; col[o * 9 + q * 3 + 2] = c.b * k; }
+    for (let j = 0; j <= SEG; j++)
+      for (let i = 0; i <= SEG; i++) {
+        const k = j * W + i;
+        const hl = hs[j * W + Math.max(i - 1, 0)], hr = hs[j * W + Math.min(i + 1, SEG)];
+        const hd = hs[Math.max(j - 1, 0) * W + i], hu = hs[Math.min(j + 1, SEG) * W + i];
+        const nx = (hl - hr) / (2 * step), nz = (hd - hu) / (2 * step);
+        const nl = Math.hypot(nx, 1, nz);
+        const x = -WORLD_HALF + i * step, z = -WORLD_HALF + j * step;
+        // rock relief: fine noise bends the normal on steep/high ground so light catches stone ridges
+        const rk = hs[k] > 3 ? Math.max(smoothstep(0.85, 0.6, 1 / nl), smoothstep(110, 170, hs[k]) * 0.8) : 0;
+        const bx = (vnoise(x * 0.17, z * 0.17) - 0.5) + (vnoise(x * 0.43 + 7, z * 0.43) - 0.5) * 0.5;
+        const bz = (vnoise(x * 0.17 + 5, z * 0.17 - 3) - 0.5) + (vnoise(x * 0.43, z * 0.43 + 9) - 0.5) * 0.5;
+        const rx = nx + bx * 0.9 * rk, rz = nz + bz * 0.9 * rk;
+        const rl = Math.hypot(rx, 1, rz);
+        vn[k * 3] = rx / rl; vn[k * 3 + 1] = 1 / rl; vn[k * 3 + 2] = rz / rl;
+        this.terrainColor(hs[k], vn[k * 3 + 1], x, z, c, c2);
+        const jit = 0.97 + hash2(x * 0.23, z * 0.31) * 0.06;
+        vc[k * 3] = c.r * jit; vc[k * 3 + 1] = c.g * jit; vc[k * 3 + 2] = c.b * jit;
+      }
+    let o = 0;
+    const put = (i0: number, j0: number, i1: number, j1: number, i2: number, j2: number) => {
+      const idx = [j0 * W + i0, j1 * W + i1, j2 * W + i2];
+      for (let q = 0; q < 3; q++) {
+        const k = idx[q];
+        const ii = k % W, jj = (k - ii) / W;
+        pos[o * 9 + q * 3] = -WORLD_HALF + ii * step;
+        pos[o * 9 + q * 3 + 1] = hs[k];
+        pos[o * 9 + q * 3 + 2] = -WORLD_HALF + jj * step;
+        nor[o * 9 + q * 3] = vn[k * 3]; nor[o * 9 + q * 3 + 1] = vn[k * 3 + 1]; nor[o * 9 + q * 3 + 2] = vn[k * 3 + 2];
+        col[o * 9 + q * 3] = vc[k * 3]; col[o * 9 + q * 3 + 1] = vc[k * 3 + 1]; col[o * 9 + q * 3 + 2] = vc[k * 3 + 2];
+      }
       o++;
     };
     for (let j = 0; j < SEG; j++)
       for (let i = 0; i < SEG; i++) {
-        const x0 = -WORLD_HALF + i * step, z0 = -WORLD_HALF + j * step, x1 = x0 + step, z1 = z0 + step;
-        const h00 = hs[j * (SEG + 1) + i], h10 = hs[j * (SEG + 1) + i + 1];
-        const h01 = hs[(j + 1) * (SEG + 1) + i], h11 = hs[(j + 1) * (SEG + 1) + i + 1];
-        put(x0, h00, z0, x0, h01, z1, x1, h10, z0);
-        put(x1, h10, z0, x0, h01, z1, x1, h11, z1);
+        put(i, j, i, j + 1, i + 1, j);
+        put(i + 1, j, i, j + 1, i + 1, j + 1);
       }
     const g = new THREE.BufferGeometry();
     g.setAttribute("position", new THREE.BufferAttribute(pos, 3));
     g.setAttribute("color", new THREE.BufferAttribute(col, 3));
-    g.computeVertexNormals();
+    g.setAttribute("normal", new THREE.BufferAttribute(nor, 3));
     g.computeBoundingSphere();
     const m = new THREE.Mesh(g, this.vcMat);
     m.receiveShadow = true;
     this.group.add(m);
   }
 
+  private c3 = new THREE.Color();
   private terrainColor(h: number, ny: number, x: number, z: number, out: THREE.Color, tmp: THREE.Color) {
     const r = Math.hypot(x, z);
     if (h < 2.4) {
@@ -226,7 +254,15 @@ export class World {
     if (r < VILLAGE_R + 20) out.lerp(tmp.set(0xa9de68), 0.6);
     if (Math.hypot(x - PASTURE.x, z - PASTURE.z) < 150) out.lerp(tmp.set(0xb3e070), 0.5);
     if (h > 95) out.lerp(tmp.set(0x8c9199), smoothstep(95, 150, h) * 0.9);
-    if (ny < 0.72) out.lerp(tmp.set(0x8a8f98), smoothstep(0.72, 0.5, ny));
+    if (ny < 0.8 || h > 95) {
+      // rock: warm/cool strata bands, dark cracks and mossy ledges, so mountains read as stone rather than faceted felt
+      const strata = smoothstep(0.3, 0.7, 0.5 + 0.5 * Math.sin(h * 0.42 + vnoise(x * 0.025, z * 0.025) * 7));
+      const warm = vnoise(x * 0.018 + 9, z * 0.018 - 4);
+      const rock = tmp.set(0x9a9ca3).lerp(this.c3.set(0x5d616b), strata).lerp(this.c3.set(0x93806a), warm * 0.6);
+      const crack = Math.max(smoothstep(0.44, 0.5, vnoise(x * 0.1 + 3, z * 0.1 - 1)), smoothstep(0.47, 0.53, vnoise(x * 0.23, z * 0.23 + 4)) * 0.7) * smoothstep(0.9, 0.6, ny);
+      rock.multiplyScalar(1 - 0.3 * crack);
+      out.lerp(rock, smoothstep(0.8, 0.55, ny) + smoothstep(95, 150, h) * 0.6 > 1 ? 1 : smoothstep(0.8, 0.55, ny) + smoothstep(95, 150, h) * 0.6);
+    }
     if (h > 175) out.lerp(tmp.set(0xf4f8ff), smoothstep(175, 215, h));
     if (h < 5) out.lerp(tmp.set(0xe9dba5), smoothstep(5, 2.4, h));
   }
@@ -399,10 +435,10 @@ export class World {
     this.scene.background = hor;
     const day = e > 0;
     this.sun.color.set(day ? (sunset > 0.3 ? 0xffa066 : 0xfff1d6) : 0x8fa8ff);
-    this.sun.intensity = day ? 2.7 * smoothstep(-0.02, 0.4, e) + 0.05 : 0.55 * smoothstep(0, -0.25, e);
-    this.hemi.intensity = lerp(0.42, 0.95, dayF);
-    this.hemi.color.set(0x24305a).lerp(c.set(0xbfe3ff), dayF).lerp(c.set(0xffb08a), sunset * 0.5);
-    this.hemi.groundColor.set(0x10131f).lerp(c.set(0x7a8f5a), dayF);
+    this.sun.intensity = day ? 2.7 * smoothstep(-0.02, 0.4, e) + 0.12 : 0.95 * smoothstep(0, -0.25, e) + 0.12;
+    this.hemi.intensity = lerp(0.8, 0.95, dayF);
+    this.hemi.color.set(0x3d4f8c).lerp(c.set(0xbfe3ff), dayF).lerp(c.set(0xffb08a), sunset * 0.5);
+    this.hemi.groundColor.set(0x1d2740).lerp(c.set(0x7a8f5a), dayF);
     this.nightF = 1 - smoothstep(-0.16, 0.06, e);
     if (this.cloudMat) { const k = 0.1 + 0.42 * dayF; this.cloudMat.emissive.setRGB(k, k * (0.9 + 0.1 * (1 - sunset)), k * (0.85 + 0.15 * (1 - sunset))); }
     this.windowMat.emissiveIntensity = this.nightF * 1.5;
@@ -412,7 +448,7 @@ export class World {
     this.moonMesh.position.copy(this.sunDir).multiplyScalar(-3200);
     this.sunMesh.visible = e > -0.12;
     this.moonMesh.visible = e < 0.1;
-    if (this.beam) (this.beam.material as THREE.MeshBasicMaterial).opacity = 0.35 * this.nightF;
+    if (this.beam) setConeOpacity(this.beam, 0.9 * this.nightF);
     this.postTime?.();
   }
 
@@ -893,17 +929,14 @@ export class World {
       b.cone(3.6, 3.4, 0xe8453c, x, y + 45, z, 8);
       b.box(6, 1.2, 4, 0xf4ead2, x + 7, y, z); b.gable(7, 3, 5, 0xb34040, x + 7, y + 1.2, z);
       this.hash.add({ x, z, r: 6, top: y + 49, soft: false });
-      const bm = new THREE.MeshBasicMaterial({ color: 0xfff3b0, transparent: true, opacity: 0, depthWrite: false, side: THREE.DoubleSide, fog: false });
-      const cone = new THREE.ConeGeometry(14, 160, 10, 1, true);
-      cone.translate(0, -80, 0);
-      cone.rotateZ(Math.PI / 2);
-      this.beam = new THREE.Mesh(cone, bm);
+      this.beam = softCone(20, 220, 0xfff0b8);
+      setConeOpacity(this.beam, 0);
       const pv = new THREE.Group();
       pv.position.set(x, y + 43, z);
       pv.add(this.beam);
       this.group.add(pv);
       this.anim.push((dt) => { pv.rotation.y += dt * 0.9; });
-      this.ownDisposables.push(bm, cone);
+      this.ownDisposables.push(this.beam.geometry, this.beam.material as THREE.Material);
     }
     // Lucky cat statue
     {

@@ -331,7 +331,7 @@ export class Game {
     this.post = new Post(this.renderer, this.scene, this.camera);
     this.life = new Life(this.scene, this.particles);
     this.pickups = new Pickups(this.scene, this.particles);
-    this.plane = createPlaneModel();
+    this.plane = createPlaneModel({ rig: true });
     this.scene.add(this.plane.group);
     this.plane.group.traverse((o) => {
       if ((o as THREE.Mesh).isMesh) (o as THREE.Mesh).castShadow = true;
@@ -642,6 +642,7 @@ export class Game {
     this.renderer.setPixelRatio(touchDetected() ? Math.min(pr, 1.5) : pr);
     this.post.configure(s.quality, touchDetected());
     this.world.grass?.setEnabled(s.quality !== "low");
+    this.plane?.setLightShadows(s.quality === "high" && !touchDetected());
     this.world.sun.castShadow = s.quality !== "low";
     const size = touchDetected() ? 1024 : s.quality === "high" ? 4096 : 2048;
     if (this.world.sun.shadow.mapSize.x !== size) {
@@ -1223,6 +1224,7 @@ export class Game {
     if (inp.pressed("KeyH")) this.doMeow();
     if (inp.pressed("KeyL")) {
       this.lights = !this.lights;
+      this.toast(this.lights ? "Landing lights + searchlight ON" : "Lights off", "🔦");
       this.audio.click();
     }
     if (inp.pressed("KeyF")) {
@@ -1399,6 +1401,7 @@ export class Game {
       yawRate: f.yawRate,
       meow: this.meowT,
       lights: this.lights,
+      dark: this.world.nightF,
       time: this.t,
     });
     this.effects(dt);

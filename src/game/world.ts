@@ -276,12 +276,12 @@ export class World {
           float sh = texture2D(shoreTex, waterWorld.xz / 3400.0 + 0.5).r * 120.0 - 60.0;
           float shallow = smoothstep(-9.0, -0.4, sh);
           outgoingLight = mix(outgoingLight, outgoingLight * vec3(0.62, 1.25, 1.12) + vec3(0.02, 0.09, 0.07), shallow * 0.75);
-          vec2 cell = floor(waterWorld.xz * 0.35);
+          vec2 cell = floor(waterWorld.xz * 0.11);
           float rnd = fract(sin(dot(cell, vec2(12.9898, 78.233))) * 43758.5453);
           float wave = 0.5 + 0.5 * sin(shoreTime * 1.2 + sh * 2.2 + rnd * 6.28);
-          float foam = smoothstep(-2.4, -0.2, sh) * smoothstep(0.25, 0.75, wave * 0.8 + rnd * 0.35);
-          foam += smoothstep(-0.9, 0.0, sh) * 0.6;
-          outgoingLight = mix(outgoingLight, vec3(0.97, 0.99, 1.0), clamp(foam, 0.0, 1.0) * 0.85);
+          float foam = smoothstep(-1.5, -0.3, sh) * smoothstep(0.35, 0.95, wave * 0.75 + rnd * 0.2) * 0.8;
+          foam += smoothstep(-0.55, 0.0, sh) * 0.45;
+          outgoingLight = mix(outgoingLight, vec3(0.97, 0.99, 1.0), clamp(foam, 0.0, 1.0) * 0.7);
           #include <opaque_fragment>
         `);
     };

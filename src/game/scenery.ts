@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import { setConeOpacity, softCone } from "./lightcone";
 import { GeoBuilder } from "./geo";
 import { heightAt } from "./terrain";
 
@@ -71,8 +72,7 @@ export function buildScenery(hk: SceneryHooks) {
     const lampMat = new THREE.MeshBasicMaterial({ color: 0xfff2b0, transparent: true, opacity: 0 });
     const lamp = new THREE.Mesh(new THREE.IcosahedronGeometry(2.4, 0), lampMat);
     lamp.position.set(lh.x, base + 27.2, lh.z);
-    const beamMat = new THREE.MeshBasicMaterial({ color: 0xfff0b0, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide });
-    const beam = new THREE.Mesh(new THREE.ConeGeometry(14, 190, 10, 1, true).rotateX(-Math.PI / 2).translate(0, 0, -95), beamMat);
+    const beam = softCone(18, 240, 0xfff0b0);
     const pivot = new THREE.Group();
     pivot.position.copy(lamp.position);
     pivot.add(beam);
@@ -80,7 +80,7 @@ export function buildScenery(hk: SceneryHooks) {
     hk.anim.push((dt) => {
       const n = hk.night();
       lampMat.opacity = n;
-      beamMat.opacity = n * 0.22;
+      setConeOpacity(beam, n * 0.85);
       pivot.visible = n > 0.05;
       pivot.rotation.y += dt * 0.7;
     });

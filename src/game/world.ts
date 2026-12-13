@@ -4,6 +4,7 @@ import { buildScenery } from "./scenery";
 import { Chunked, GeoBuilder, PRIM as P } from "./geo";
 import { Particles } from "./particles";
 import { Grass } from "./grass";
+import { setConeOpacity, softCone } from "./lightcone";
 import { createPlaneModel } from "./planeModel";
 import { TAU, clamp, fbm, hash2, lerp, mulberry32, pick, smoothstep, vnoise } from "./noise";
 import {
@@ -399,10 +400,10 @@ export class World {
     this.scene.background = hor;
     const day = e > 0;
     this.sun.color.set(day ? (sunset > 0.3 ? 0xffa066 : 0xfff1d6) : 0x8fa8ff);
-    this.sun.intensity = day ? 2.7 * smoothstep(-0.02, 0.4, e) + 0.05 : 0.55 * smoothstep(0, -0.25, e);
-    this.hemi.intensity = lerp(0.42, 0.95, dayF);
-    this.hemi.color.set(0x24305a).lerp(c.set(0xbfe3ff), dayF).lerp(c.set(0xffb08a), sunset * 0.5);
-    this.hemi.groundColor.set(0x10131f).lerp(c.set(0x7a8f5a), dayF);
+    this.sun.intensity = day ? 2.7 * smoothstep(-0.02, 0.4, e) + 0.12 : 0.95 * smoothstep(0, -0.25, e) + 0.12;
+    this.hemi.intensity = lerp(0.8, 0.95, dayF);
+    this.hemi.color.set(0x3d4f8c).lerp(c.set(0xbfe3ff), dayF).lerp(c.set(0xffb08a), sunset * 0.5);
+    this.hemi.groundColor.set(0x1d2740).lerp(c.set(0x7a8f5a), dayF);
     this.nightF = 1 - smoothstep(-0.16, 0.06, e);
     if (this.cloudMat) { const k = 0.1 + 0.42 * dayF; this.cloudMat.emissive.setRGB(k, k * (0.9 + 0.1 * (1 - sunset)), k * (0.85 + 0.15 * (1 - sunset))); }
     this.windowMat.emissiveIntensity = this.nightF * 1.5;
@@ -412,7 +413,7 @@ export class World {
     this.moonMesh.position.copy(this.sunDir).multiplyScalar(-3200);
     this.sunMesh.visible = e > -0.12;
     this.moonMesh.visible = e < 0.1;
-    if (this.beam) (this.beam.material as THREE.MeshBasicMaterial).opacity = 0.35 * this.nightF;
+    if (this.beam) setConeOpacity(this.beam, 0.9 * this.nightF);
     this.postTime?.();
   }
 
@@ -893,17 +894,14 @@ export class World {
       b.cone(3.6, 3.4, 0xe8453c, x, y + 45, z, 8);
       b.box(6, 1.2, 4, 0xf4ead2, x + 7, y, z); b.gable(7, 3, 5, 0xb34040, x + 7, y + 1.2, z);
       this.hash.add({ x, z, r: 6, top: y + 49, soft: false });
-      const bm = new THREE.MeshBasicMaterial({ color: 0xfff3b0, transparent: true, opacity: 0, depthWrite: false, side: THREE.DoubleSide, fog: false });
-      const cone = new THREE.ConeGeometry(14, 160, 10, 1, true);
-      cone.translate(0, -80, 0);
-      cone.rotateZ(Math.PI / 2);
-      this.beam = new THREE.Mesh(cone, bm);
+      this.beam = softCone(20, 220, 0xfff0b8);
+      setConeOpacity(this.beam, 0);
       const pv = new THREE.Group();
       pv.position.set(x, y + 43, z);
       pv.add(this.beam);
       this.group.add(pv);
       this.anim.push((dt) => { pv.rotation.y += dt * 0.9; });
-      this.ownDisposables.push(bm, cone);
+      this.ownDisposables.push(this.beam.geometry, this.beam.material as THREE.Material);
     }
     // Lucky cat statue
     {

@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import { glowTexture, setConeOpacity, softCone } from "./lightcone";
 import { GeoBuilder, PRIM as P } from "./geo";
 import { clamp, damp } from "./noise";
 
@@ -36,12 +37,16 @@ export interface PlaneVisual {
   yawRate: number;
   meow: number; // 1 -> 0 timer
   lights: boolean;
+  /** 0 = bright day, 1 = full night; drives nav-light glow and beam visibility */
+  dark?: number;
   time: number;
 }
 
 export interface PlaneModel {
   group: THREE.Group;
   update(dt: number, s: PlaneVisual): void;
+  /** enable shadows from the nose searchlight (quality gated) */
+  setLightShadows(on: boolean): void;
   dispose(): void;
 }
 
@@ -56,7 +61,7 @@ function pivot(x: number, y: number, z: number) {
   return g;
 }
 
-export function createPlaneModel(opts: { body?: number; accent?: number; cat?: boolean } = {}): PlaneModel {
+export function createPlaneModel(opts: { body?: number; accent?: number; cat?: boolean; rig?: boolean } = {}): PlaneModel {
   const body = opts.body ?? YEL;
   const acc = opts.accent ?? RED;
   const withCat = opts.cat ?? true;
@@ -186,6 +191,48 @@ export function createPlaneModel(opts: { body?: number; accent?: number; cat?: b
   lampB.position.x = 1.8;
   root.add(navL, navR, lampA, lampB);
   disposables.push(redMat, greenMat, lampMat);
+
+  // ---------- night light rig: left + right wing landing lights and a front searchlight ----------
+  interface Lamp { spot: THREE.SpotLight; cone: THREE.Mesh; max: number; coneK: number }
+  const rig: Lamp[] = [];
+  const flares: { sp: THREE.Sprite; mat: THREE.SpriteMaterial; strobe: boolean }[] = [];
+  if (opts.rig) {
+    const mk = (x: number, y: number, z: number, pitch: number, yaw: number, angle: number, max: number, dist: number, coneR: number, coneL: number) => {
+      const spot = new THREE.SpotLight(0xfff1d0, 0, dist, angle, 0.85, 2);
+      spot.position.set(x, y, z);
+      const d = new THREE.Vector3(Math.sin(yaw) * Math.cos(pitch), -Math.sin(pitch), -Math.cos(yaw) * Math.cos(pitch));
+      spot.target.position.set(x + d.x * 10, y + d.y * 10, z + d.z * 10);
+      spot.shadow.mapSize.set(1024, 1024);
+      spot.shadow.camera.near = 2;
+      spot.shadow.bias = -0.0004;
+      spot.shadow.normalBias = 0.3;
+      const cone = softCone(coneR, coneL, 0xfff0cc, 16);
+      cone.position.set(x, y, z);
+      cone.lookAt(spot.target.position.clone().add(root.position));
+      cone.lookAt(x + d.x, y + d.y, z + d.z);
+      root.add(spot, spot.target, cone);
+      rig.push({ spot, cone, max, coneK: 1 });
+      disposables.push({ dispose: () => (cone.material as THREE.Material).dispose() });
+    };
+    // left / right wing landing lights, angled slightly outwards and down
+    mk(-2.6, 0.9, -1.2, 0.2, -0.1, 0.5, 1700, 260, 9, 70);
+    mk(2.6, 0.9, -1.2, 0.2, 0.1, 0.5, 1700, 260, 9, 70);
+    // front searchlight: narrow, long reach, the one that casts shadows on high quality
+    mk(0, 0.4, -1.6, 0.09, 0, 0.24, 3400, 480, 12, 150);
+    rig[2].spot.castShadow = false;
+    const flare = (mat: THREE.Color, x: number, y: number, z: number, strobe: boolean) => {
+      const sm = new THREE.SpriteMaterial({ map: glowTexture(), color: mat, blending: THREE.AdditiveBlending, depthWrite: false, transparent: true, opacity: 0, fog: false });
+      const sp = new THREE.Sprite(sm);
+      sp.position.set(x, y, z);
+      sp.scale.setScalar(strobe ? 3.4 : 2.6);
+      root.add(sp);
+      flares.push({ sp, mat: sm, strobe });
+      disposables.push(sm);
+    };
+    flare(new THREE.Color(0xff3a3a), -5.65, 1.75, -0.55, false);
+    flare(new THREE.Color(0x3aff70), 5.65, 1.75, -0.55, false);
+    flare(new THREE.Color(0xffffff), 0, 2.2, 4.6, true);
+  }
 
   // ---------- The cat ----------
   const cat = new THREE.Group();
@@ -327,6 +374,19 @@ export function createPlaneModel(opts: { body?: number; accent?: number; cat?: b
     const blinkOn = Math.sin(s.time * 6) > 0.6;
     redMat.color.set(blinkOn ? 0xff3030 : 0x992020);
     greenMat.color.set(blinkOn ? 0x30ff60 : 0x1f8a3a);
+    if (opts.rig) {
+      const dark = s.dark ?? 0;
+      const kk = 1 - Math.exp(-dt * 7);
+      for (const l of rig) {
+        const target = s.lights ? l.max : 0;
+        l.spot.intensity += (target - l.spot.intensity) * kk;
+        // beams only read as glowing air in the dark; a faint hint remains by day so L always gives feedback
+        l.coneK += ((s.lights ? 0.1 + 0.35 * dark : 0) - l.coneK) * kk;
+        setConeOpacity(l.cone, Math.max(0, l.coneK));
+      }
+      const strobeOn = (s.time % 1.4) < 0.09 || (s.time % 1.4) > 0.22 && (s.time % 1.4) < 0.29;
+      for (const f of flares) f.mat.opacity = Math.min(1, dark * 1.4) * (f.strobe ? (strobeOn ? 1 : 0) : blinkOn ? 1 : 0.55);
+    }
 
     if (!withCat) return;
     const sp = clamp(s.speed / 70, 0, 1);
@@ -378,5 +438,9 @@ export function createPlaneModel(opts: { body?: number; accent?: number; cat?: b
     disposables.forEach((d) => d.dispose());
   };
 
-  return { group: root, update, dispose };
+  const setLightShadows = (on: boolean) => {
+    if (rig[2] && rig[2].spot.castShadow !== on) rig[2].spot.castShadow = on;
+  };
+
+  return { group: root, update, setLightShadows, dispose };
 }

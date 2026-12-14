@@ -152,11 +152,11 @@ body {
   color: #ffdc89;
 }
 .fm-ticker {
-  top: var(--top);
-  z-index: 26;
+  top: calc(var(--top) + 108px);
+  z-index: 21;
 }
 body:has(.tower-banner) .fm-ticker {
-  visibility: hidden;
+  top: calc(var(--top) + 172px);
 }
 .target-diamond {
   position: absolute;

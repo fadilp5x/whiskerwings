@@ -49,8 +49,8 @@ export class Pickups {
       list.push({ x, z, y, th: a + Math.PI / 2 + (rng() - 0.5) });
     }
     for (const r of list) {
-      const mat = new THREE.MeshBasicMaterial({ color: 0xffc400, fog: false });
-      const glow = new THREE.MeshBasicMaterial({ color: 0xffe27a, transparent: true, opacity: 0.18, depthWrite: false, fog: false });
+      const mat = new THREE.MeshBasicMaterial({ color: 0x7fc4b8, transparent: true, opacity: 0.7, fog: false });
+      const glow = new THREE.MeshBasicMaterial({ color: 0x9fe6d8, transparent: true, opacity: 0.1, depthWrite: false, fog: false, blending: THREE.AdditiveBlending });
       const g = new THREE.Group();
       g.add(new THREE.Mesh(this.geo, mat), new THREE.Mesh(this.geoGlow, glow));
       g.position.set(r.x, r.y, r.z);
@@ -99,6 +99,16 @@ export class Pickups {
     proto.geometry.dispose();
   }
 
+  private nearestRingObj(p: THREE.Vector3) {
+    let best: Ring | null = null, bd = Infinity;
+    for (const r of this.rings) {
+      if (r.done) continue;
+      const d = r.c.distanceToSquared(p);
+      if (d < bd) { bd = d; best = r; }
+    }
+    return best;
+  }
+
   nearestRing(p: THREE.Vector3) {
     let best: Ring | null = null, bd = Infinity;
     for (const r of this.rings) {
@@ -112,10 +122,17 @@ export class Pickups {
   update(dt: number, t: number, p: THREE.Vector3, prev: THREE.Vector3, cb: { ring(i: number, total: number): void; fish(count: number): void; allRings(): void }) {
     void dt;
     const tmp = new THREE.Vector3();
+    const next = this.nearestRingObj(p);
     this.rings.forEach((r, i) => {
-      const s = 1 + Math.sin(t * 3 + i) * 0.03;
+      const isNext = r === next;
+      const s = 1 + Math.sin(t * (isNext ? 4 : 2) + i) * (isNext ? 0.05 : 0.02);
       r.g.scale.setScalar(s);
       if (r.done) return;
+      // next ring = warm gold beacon, the rest stay calm muted teal
+      r.mat.color.setHex(isNext ? 0xffc83a : 0x7fc4b8);
+      r.mat.opacity = isNext ? 0.95 : 0.55;
+      r.glow.color.setHex(isNext ? 0xffe08a : 0x9fe6d8);
+      r.glow.opacity = isNext ? 0.22 + 0.1 * Math.sin(t * 4) : 0.07;
       const s1 = tmp.copy(p).sub(r.c).dot(r.n);
       const s0 = new THREE.Vector3().copy(prev).sub(r.c).dot(r.n);
       if (s0 * s1 < 0) {
@@ -126,10 +143,9 @@ export class Pickups {
         if (Math.hypot(cx, cy, cz) < RING_R + 2.5) {
           r.done = true;
           this.ringsDone++;
-          r.mat.color.set(0x6dffb0);
-          r.mat.transparent = true;
-          r.mat.opacity = 0.35;
-          r.glow.opacity = 0.05;
+          r.mat.color.set(0xa8e6c4);
+          r.mat.opacity = 0.18;
+          r.glow.opacity = 0.03;
           this.particles.burst(r.c.x, r.c.y, r.c.z, 70, 26, 1.4, 2.2, 1, 0.82, 0.2, 4);
           cb.ring(this.ringsDone, this.rings.length);
           if (this.ringsDone >= this.rings.length) cb.allRings();

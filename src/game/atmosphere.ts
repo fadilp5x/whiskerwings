@@ -216,8 +216,10 @@ export class Atmosphere {
     // clouds: bigger & darker when overcast
     const cm = w.cloudMat;
     const cs = 1 + c.cloud * 0.8;
-    cm.color.setRGB(1 - c.cloud * 0.42, 1 - c.cloud * 0.4, 1 - c.cloud * 0.36);
-    cm.emissive.multiplyScalar(1 - Math.min(0.8, c.cloud * 0.5));
+    const dk = 1 - Math.min(0.55, c.cloud * 0.4);
+    (cm.uniforms.uLit.value as THREE.Color).multiplyScalar(dk);
+    (cm.uniforms.uShade.value as THREE.Color).multiplyScalar(dk * 0.9);
+    cm.uniforms.uOpacity.value = Math.min(0.95, (cm.uniforms.uOpacity.value as number) * (1 + c.cloud * 0.25));
     for (const cl of w.clouds) cl.scale.set(cs, 1 + c.cloud * 0.5, cs);
     (w.stars.material as THREE.PointsMaterial).opacity *= clamp(1 - c.cloud * 0.8, 0, 1);
     const hideSky = clamp(c.cloud * 0.8 + (1 - c.fogK) * 0.7, 0, 1) > 0.6;

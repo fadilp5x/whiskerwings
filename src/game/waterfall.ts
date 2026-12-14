@@ -89,8 +89,8 @@ interface Ctx {
   dispose: { dispose(): void }[];
 }
 
-export function buildWaterfall(ctx: Ctx): FallSite | null {
-  const site = findFallSite();
+export function buildWaterfall(ctx: Ctx, found?: FallSite | null): FallSite | null {
+  const site = found ?? findFallSite();
   if (!site) return null;
   const { path } = site;
 

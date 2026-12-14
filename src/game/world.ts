@@ -5,8 +5,9 @@ import { Chunked, GeoBuilder, PRIM as P } from "./geo";
 import { Particles } from "./particles";
 import { Grass } from "./grass";
 import { Aurora } from "./aurora";
+import { buildFestival, findFestSite, type FestSite } from "./festival";
 import { setConeOpacity, softCone } from "./lightcone";
-import { buildWaterfall, type FallSite } from "./waterfall";
+import { buildWaterfall, findFallSite, type FallSite } from "./waterfall";
 import { createPlaneModel } from "./planeModel";
 import { TAU, clamp, fbm, hash2, lerp, mulberry32, pick, smoothstep, vnoise } from "./noise";
 import {
@@ -98,6 +99,7 @@ export class World {
   private trees = new Chunked(400, 0.08);
   grass!: Grass;
   fallSite: FallSite | null = null;
+  festSite: FestSite | null = null;
   private roads = new GeoBuilder();
   private anim: ((dt: number, t: number) => void)[] = [];
   sky!: THREE.Group;
@@ -157,13 +159,16 @@ export class World {
     this.buildAirfield();
     progress(0.68, "Planting forests…");
     await tick();
+    const preFall = findFallSite();
+    this.festSite = findFestSite([{ x: 0, z: 0, r: VILLAGE_R + 250 }, ...(preFall ? preFall.path.filter((_, i) => i % 8 === 0).map((q) => ({ x: q.x, z: q.z, r: 170 })) : [])]);
     this.buildVegetation();
     progress(0.82, "Placing landmarks…");
     await tick();
     this.buildLandmarks();
     this.buildFarm();
     buildScenery({ material: this.vcMat, group: this.group, anim: this.anim, night: () => this.nightF, addCollider: (x, z, r, top) => this.hash.add({ x, z, r, top, soft: false }) });
-    this.fallSite = buildWaterfall({ group: this.group, anim: this.anim, night: () => this.nightF, tree: (x, z, s, k) => this.tree(x, z, s, k), blocked: (x, z) => this.nearRoad(x, z, 10), dispose: this.ownDisposables });
+    if (this.festSite) buildFestival(this.festSite, { group: this.group, anim: this.anim, night: () => this.nightF, vcMat: this.vcMat, addCollider: (x, z, r, top) => this.hash.add({ x, z, r, top, soft: false }), dispose: this.ownDisposables });
+    this.fallSite = buildWaterfall({ group: this.group, anim: this.anim, night: () => this.nightF, tree: (x, z, s, k) => this.tree(x, z, s, k), blocked: (x, z) => this.nearRoad(x, z, 10), dispose: this.ownDisposables }, preFall);
     progress(0.92, "Polishing the pixels…");
     await tick();
     const roadMesh = this.roads.build(this.vcMat, false);
@@ -171,7 +176,7 @@ export class World {
     this.stat.buildInto(this.group, this.vcMat, true);
     this.glow.buildInto(this.group, this.windowMat, false);
     this.trees.buildInto(this.group, this.vcMat, true);
-    this.grass = new Grass(this.group, (x, z) => this.nearRoad(x, z, 7));
+    this.grass = new Grass(this.group, (x, z) => this.nearRoad(x, z, 7) || (!!this.festSite && Math.hypot(x - this.festSite.x, z - this.festSite.z) < 60));
     this.setTimeOfDay(this.tod);
   }
 
@@ -496,6 +501,7 @@ export class World {
   }
 
   private tree(x: number, z: number, s: number, kind: "round" | "pine" | "palm", collide = true) {
+    if (this.festSite && Math.hypot(x - this.festSite.x, z - this.festSite.z) < 56) return;
     const b = this.trees.at(x, z);
     const y = groundAt(x, z);
     const rng = this.rng;

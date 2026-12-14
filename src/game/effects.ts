@@ -41,7 +41,7 @@ export function wingTrails(scene: T.Scene) {
     scene.add(mesh);
     return { mesh, side, positions, g, used: 0, last: new T.Vector3() };
   });
-  return function (
+  const fn = function (
     dt: number,
     root: T.Object3D,
     speed: number,
@@ -71,6 +71,9 @@ export function wingTrails(scene: T.Scene) {
       r.mesh.visible = r.used > 1;
     }
   };
+  /** dim the vapour trails at night so they don't glow like white ribbons */
+  fn.setBrightness = (k: number) => { for (const r of ribbons) (r.mesh.material as T.MeshBasicMaterial).color.setScalar(k); };
+  return fn;
 }
 export function blastRings(scene: T.Scene) {
   const geometry = new T.TorusGeometry(1, 0.051, 6, 42),

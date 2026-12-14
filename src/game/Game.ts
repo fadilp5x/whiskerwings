@@ -1407,6 +1407,7 @@ export class Game {
       time: this.t,
     });
     this.effects(dt);
+    this.trails.setBrightness(0.22 + 0.78 * (1 - this.world.nightF));
     this.trails(
       dt,
       g,

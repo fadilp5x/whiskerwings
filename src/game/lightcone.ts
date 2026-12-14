@@ -19,7 +19,7 @@ export function softCone(radius: number, length: number, color: number, segments
       }`,
     fragmentShader: `uniform vec3 color; uniform float op; varying vec3 vN; varying vec3 vV; varying float vT;
       void main(){
-        float edge = pow(abs(dot(normalize(vN), normalize(vV))), 1.6);
+        float edge = smoothstep(0.12, 0.85, abs(dot(normalize(vN), normalize(vV))));
         float along = smoothstep(0.0, 0.08, vT) * pow(1.0 - vT, 1.5);
         gl_FragColor = vec4(color, edge * along * op);
       }`,

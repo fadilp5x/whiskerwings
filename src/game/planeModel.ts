@@ -195,6 +195,7 @@ export function createPlaneModel(opts: { body?: number; accent?: number; cat?: b
   // ---------- night light rig: left + right wing landing lights and a front searchlight ----------
   interface Lamp { spot: THREE.SpotLight; cone: THREE.Mesh; max: number; coneK: number }
   const rig: Lamp[] = [];
+  let lampFlareRef: THREE.SpriteMaterial[] = [];
   const flares: { sp: THREE.Sprite; mat: THREE.SpriteMaterial; strobe: boolean }[] = [];
   if (opts.rig) {
     const mk = (x: number, y: number, z: number, pitch: number, yaw: number, angle: number, max: number, dist: number, coneR: number, coneL: number) => {
@@ -215,10 +216,10 @@ export function createPlaneModel(opts: { body?: number; accent?: number; cat?: b
       disposables.push({ dispose: () => (cone.material as THREE.Material).dispose() });
     };
     // left / right wing landing lights, angled slightly outwards and down
-    mk(-2.6, 0.9, -1.2, 0.2, -0.1, 0.5, 1700, 260, 9, 70);
-    mk(2.6, 0.9, -1.2, 0.2, 0.1, 0.5, 1700, 260, 9, 70);
+    mk(-2.6, 0.9, -1.2, 0.16, -0.12, 0.62, 9000, 520, 26, 230);
+    mk(2.6, 0.9, -1.2, 0.16, 0.12, 0.62, 9000, 520, 26, 230);
     // front searchlight: narrow, long reach, the one that casts shadows on high quality
-    mk(0, 0.4, -1.6, 0.09, 0, 0.24, 3400, 480, 12, 150);
+    mk(0, 0.4, -1.6, 0.07, 0, 0.3, 22000, 800, 34, 420);
     rig[2].spot.castShadow = false;
     const flare = (mat: THREE.Color, x: number, y: number, z: number, strobe: boolean) => {
       const sm = new THREE.SpriteMaterial({ map: glowTexture(), color: mat, blending: THREE.AdditiveBlending, depthWrite: false, transparent: true, opacity: 0, fog: false });
@@ -229,6 +230,17 @@ export function createPlaneModel(opts: { body?: number; accent?: number; cat?: b
       flares.push({ sp, mat: sm, strobe });
       disposables.push(sm);
     };
+    const lampFlares: THREE.SpriteMaterial[] = [];
+    for (const [lx, ly, lz] of [[-1.8, -0.5, -1.3], [1.8, -0.5, -1.3], [0, 0.4, -1.7]]) {
+      const sm = new THREE.SpriteMaterial({ map: glowTexture(), color: 0xfff0c0, blending: THREE.AdditiveBlending, depthWrite: false, transparent: true, opacity: 0, fog: false });
+      const sp = new THREE.Sprite(sm);
+      sp.position.set(lx, ly, lz);
+      sp.scale.setScalar(5.5);
+      root.add(sp);
+      lampFlares.push(sm);
+      disposables.push(sm);
+    }
+    lampFlareRef = lampFlares;
     flare(new THREE.Color(0xff3a3a), -5.65, 1.75, -0.55, false);
     flare(new THREE.Color(0x3aff70), 5.65, 1.75, -0.55, false);
     flare(new THREE.Color(0xffffff), 0, 2.2, 4.6, true);
@@ -245,7 +257,80 @@ export function createPlaneModel(opts: { body?: number; accent?: number; cat?: b
   let torso: THREE.Mesh | null = null;
   let stick: THREE.Group | null = null;
   const tailSegs: THREE.Group[] = [];
-  const scarfSegs: THREE.Group[] = [];
+  // ---- scarf: verlet chain, wind from airspeed, gravity, rotational inertia, deck collision ----
+  const SN = 8, SL = 0.38;
+  const sPos: THREE.Vector3[] = [], sPrev: THREE.Vector3[] = [];
+  for (let i = 0; i < SN; i++) { sPos.push(new THREE.Vector3(0.2, 1.8, 1.25 + i * SL)); sPrev.push(sPos[i].clone()); }
+  const scarfGeo = new THREE.BufferGeometry();
+  const sVerts = new Float32Array(SN * 2 * 3);
+  const sCols = new Float32Array(SN * 2 * 3);
+  const sIdx: number[] = [];
+  for (let i = 0; i < SN; i++) {
+    const c = new THREE.Color(i % 2 ? 0xc93a33 : RED);
+    for (let k = 0; k < 2; k++) { sCols[(i * 2 + k) * 3] = c.r; sCols[(i * 2 + k) * 3 + 1] = c.g; sCols[(i * 2 + k) * 3 + 2] = c.b; }
+    if (i < SN - 1) { const a0 = i * 2; sIdx.push(a0, a0 + 2, a0 + 1, a0 + 1, a0 + 2, a0 + 3); }
+  }
+  scarfGeo.setAttribute("position", new THREE.BufferAttribute(sVerts, 3));
+  scarfGeo.setAttribute("color", new THREE.BufferAttribute(sCols, 3));
+  scarfGeo.setIndex(sIdx);
+  const scarfMat = new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide });
+  const scarfMesh = new THREE.Mesh(scarfGeo, scarfMat);
+  scarfMesh.frustumCulled = false;
+  scarfMesh.castShadow = false;
+  disposables.push(scarfGeo, scarfMat);
+  const gLocal = new THREE.Vector3(), qInv = new THREE.Quaternion(), tmpA = new THREE.Vector3(), tmpB = new THREE.Vector3();
+  const stepScarf = (dt: number, s: PlaneVisual, anchor: THREE.Vector3, sp: number) => {
+    const h = Math.min(dt, 1 / 30);
+    qInv.copy(root.quaternion).invert();
+    gLocal.set(0, -1, 0).applyQuaternion(qInv);
+    sPos[0].copy(anchor); sPrev[0].copy(anchor);
+    const wind = 3 + 52 * sp + s.throttle * 6;
+    for (let i = 1; i < SN; i++) {
+      const p = sPos[i], q = sPrev[i];
+      const vx = (p.x - q.x) * 0.965, vy = (p.y - q.y) * 0.965, vz = (p.z - q.z) * 0.965;
+      q.copy(p);
+      const tip = i / (SN - 1);
+      // air streams back (+z in plane space) with turbulence that grows with speed and towards the tip
+      const turb = (0.35 + sp) * tip;
+      let ax = gLocal.x * 5 + Math.sin(s.time * 17 + i * 2.1) * 9 * turb;
+      let ay = gLocal.y * 5 + Math.sin(s.time * 13 + i * 1.3) * 7 * turb + 3.5 * sp;
+      let az = gLocal.z * 5 + wind;
+      // rotating frame: pitch/yaw/roll rates fling the scarf the opposite way
+      tmpA.set(p.x - anchor.x, p.y - anchor.y, p.z - anchor.z);
+      tmpB.set(s.pitchRate, -s.yawRate, s.rollRate).cross(tmpA);
+      ax -= tmpB.x * 3; ay -= tmpB.y * 3; az -= tmpB.z * 3;
+      p.x += vx + ax * h * h; p.y += vy + ay * h * h; p.z += vz + az * h * h;
+    }
+    for (let it = 0; it < 5; it++) {
+      for (let i = 1; i < SN; i++) {
+        const a0 = sPos[i - 1], b0 = sPos[i];
+        tmpA.subVectors(b0, a0);
+        const d = tmpA.length() || 1e-4;
+        const diff = (d - SL) / d;
+        if (i === 1) b0.addScaledVector(tmpA, -diff);
+        else { a0.addScaledVector(tmpA, diff * 0.5); b0.addScaledVector(tmpA, -diff * 0.5); }
+      }
+      // collision: stay above the rear deck, outside the cat's back and fin-free of the fuselage
+      for (let i = 1; i < SN; i++) {
+        const p = sPos[i];
+        if (Math.abs(p.x) < 0.7 && p.z > 1.0 && p.y < 1.45) p.y = 1.45;
+        if (p.z < anchor.z - 0.05 && Math.abs(p.x) < 0.7 && p.y < 2.9) p.z = anchor.z - 0.05;
+      }
+      sPos[0].copy(anchor);
+    }
+    for (let i = 0; i < SN; i++) {
+      const prev = sPos[Math.max(i - 1, 0)], next = sPos[Math.min(i + 1, SN - 1)];
+      tmpA.subVectors(next, prev).normalize();
+      // width direction: sideways, twisting slightly with flutter so the ribbon catches the light
+      tmpB.set(1, 0, 0).addScaledVector(tmpA, -tmpA.x);
+      tmpB.y += Math.sin(s.time * 11 + i * 1.7) * 0.5 * sp * (i / SN);
+      tmpB.normalize().multiplyScalar(0.17 * (1 - 0.35 * (i / SN)));
+      sVerts[(i * 2) * 3] = sPos[i].x - tmpB.x; sVerts[(i * 2) * 3 + 1] = sPos[i].y - tmpB.y; sVerts[(i * 2) * 3 + 2] = sPos[i].z - tmpB.z;
+      sVerts[(i * 2 + 1) * 3] = sPos[i].x + tmpB.x; sVerts[(i * 2 + 1) * 3 + 1] = sPos[i].y + tmpB.y; sVerts[(i * 2 + 1) * 3 + 2] = sPos[i].z + tmpB.z;
+    }
+    scarfGeo.attributes.position.needsUpdate = true;
+    scarfGeo.computeVertexNormals();
+  };
 
   if (withCat) {
     const CB = new GeoBuilder();
@@ -334,18 +419,9 @@ export function createPlaneModel(opts: { body?: number; accent?: number; cat?: b
       parent = seg;
       tailSegs.push(seg);
     }
-    // scarf (chain)
-    parent = cat;
-    for (let i = 0; i < 4; i++) {
-      const seg = pivot(i === 0 ? 0.22 : 0, i === 0 ? 1.0 : 0, i === 0 ? 0.2 : 0.42);
-      const sb = new GeoBuilder();
-      sb.boxC(0.3 - i * 0.03, 0.05, 0.46, i % 2 ? 0xc93a33 : RED, 0, 0, 0.21);
-      seg.add(mesh(sb, false));
-      parent.add(seg);
-      parent = seg;
-      scarfSegs.push(seg);
-    }
+    // scarf is a verlet ribbon simulated in plane space (see below)
     root.add(cat);
+    root.add(scarfMesh);
   }
 
   let blink = 2 + Math.random() * 3;
@@ -381,9 +457,10 @@ export function createPlaneModel(opts: { body?: number; accent?: number; cat?: b
         const target = s.lights ? l.max : 0;
         l.spot.intensity += (target - l.spot.intensity) * kk;
         // beams only read as glowing air in the dark; a faint hint remains by day so L always gives feedback
-        l.coneK += ((s.lights ? 0.1 + 0.35 * dark : 0) - l.coneK) * kk;
+        l.coneK += ((s.lights ? 0.12 + 0.42 * dark : 0) - l.coneK) * kk;
         setConeOpacity(l.cone, Math.max(0, l.coneK));
       }
+      for (const lf of lampFlareRef) lf.opacity += ((s.lights ? 0.95 : 0) - lf.opacity) * kk;
       const strobeOn = (s.time % 1.4) < 0.09 || (s.time % 1.4) > 0.22 && (s.time % 1.4) < 0.29;
       for (const f of flares) f.mat.opacity = Math.min(1, dark * 1.4) * (f.strobe ? (strobeOn ? 1 : 0) : blinkOn ? 1 : 0.55);
     }
@@ -420,14 +497,18 @@ export function createPlaneModel(opts: { body?: number; accent?: number; cat?: b
     if (mouth) mouth.scale.setScalar(s.meow > 0 ? 1 : 0.001);
     if (torso) torso.scale.y = 1 + Math.sin(s.time * 2.2) * 0.015;
     tailSegs.forEach((sg, i) => {
-      sg.rotation.y = Math.sin(s.time * 4 - i * 0.7) * (0.18 + 0.1 * (1 - sp)) * (i * 0.35 + 0.4);
+      sg.rotation.y = Math.sin(s.time * 4 - i * 0.7) * (0.18 + 0.1 * (1 - sp)) * (i * 0.35 + 0.4) - s.rollRate * 0.05 * (i * 0.3 + 0.3);
       sg.rotation.x = -0.34 - Math.sin(s.time * 2 - i) * 0.05;
     });
-    scarfSegs.forEach((sg, i) => {
-      const f = 0.1 + sp * 0.35;
-      sg.rotation.y = Math.sin(s.time * 12 + i * 1.3) * f * 0.8 + (i === 0 ? 0.25 : 0);
-      sg.rotation.x = -0.08 - sp * 0.18 + Math.sin(s.time * 9 + i) * 0.08 * sp;
-    });
+    // body dynamics: lean into banks, pressed back under power, lifted in dives
+    cat.updateMatrix();
+    const leanZ = clamp(s.rollRate * 0.08 - s.rollIn * 0.12, -0.22, 0.22);
+    const leanX = clamp(-s.pitchRate * 0.18, -0.14, 0.14) + (smThrottle - 0.4) * 0.05;
+    cat.rotation.z += (leanZ - cat.rotation.z) * damp(5, dt);
+    cat.rotation.x += (leanX - cat.rotation.x) * damp(5, dt);
+    cat.updateMatrix();
+    tmpA.set(0.2, 1.0, 0.2).applyMatrix4(cat.matrix);
+    stepScarf(dt, s, tmpA, sp);
   };
 
   const dispose = () => {

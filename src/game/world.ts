@@ -109,7 +109,7 @@ export class World {
   moonMesh!: THREE.Mesh;
   stars!: THREE.Points;
   clouds: THREE.Mesh[] = [];
-  cloudMat!: THREE.MeshLambertMaterial;
+  cloudMat!: THREE.ShaderMaterial;
   private sea!: THREE.Mesh;
   /** planar reflection of the scene for the sea and lakes; null until enabled */
   reflection: WaterReflection | null = null;
@@ -387,26 +387,59 @@ export class World {
     this.ownDisposables.push(this.aurora);
     this.group.add(this.sky);
 
-    // clouds
-    const cb = new GeoBuilder();
-    cb.jitter = 0.025;
-    const cmat = new THREE.MeshLambertMaterial({ vertexColors: true });
-    this.cloudMat = cmat;
+    // clouds: soft, fresnel-faded puffs (never solid grey blobs)
+    this.cloudMat = new THREE.ShaderMaterial({
+      transparent: true, depthWrite: false, side: THREE.FrontSide,
+      uniforms: {
+        uSun: { value: new THREE.Vector3(0, 1, 0) },
+        uLit: { value: new THREE.Color(0xffffff) },
+        uShade: { value: new THREE.Color(0xa9bbd6) },
+        uOpacity: { value: 0.85 },
+      },
+      vertexShader: `attribute vec3 aN; varying vec3 vN; varying vec3 vV;
+        void main(){ vec4 wp = modelMatrix*vec4(position,1.0); vN = normalize(mat3(modelMatrix)*aN); vV = normalize(cameraPosition-wp.xyz); gl_Position = projectionMatrix*viewMatrix*wp; }`,
+      fragmentShader: `uniform vec3 uSun,uLit,uShade; uniform float uOpacity; varying vec3 vN; varying vec3 vV;
+        void main(){
+          vec3 n = normalize(vN); float ndv = abs(dot(n, normalize(vV)));
+          float l = dot(n, uSun)*0.5+0.5; l = smoothstep(0.15,0.95,l);
+          vec3 col = mix(uShade, uLit, l);
+          col += uLit*0.18*pow(1.0-ndv,3.0)*max(dot(-normalize(vV),uSun),0.0); // silver lining
+          float a = smoothstep(0.0,0.65,ndv)*uOpacity;
+          gl_FragColor = vec4(col, a);
+        }`,
+    });
+    this.ownDisposables.push(this.cloudMat);
     const rng = this.rng;
+    const puff = new THREE.IcosahedronGeometry(1, 2).toNonIndexed();
     for (let i = 0; i < 46; i++) {
-      const b = new GeoBuilder();
-      b.jitter = 0.03;
-      const n = 4 + Math.floor(rng() * 4);
+      const n = 5 + Math.floor(rng() * 5);
+      const pos: number[] = [], nor: number[] = [];
+      const pp = puff.attributes.position;
+      const v = new THREE.Vector3();
       for (let k = 0; k < n; k++) {
         const r = 14 + rng() * 18;
-        b.add(P.ico1, 0xffffff, (k - n / 2) * 18 + rng() * 8, rng() * 8, (rng() - 0.5) * 16, { sx: r * 2, sy: r * 1.2, sz: r * 1.7 });
+        const cx = (k - n / 2) * 15 + rng() * 8, cy = rng() * 7 + (k % 2) * 3, cz = (rng() - 0.5) * 16;
+        const sx = r * 1.6, sy = r * 0.95, sz = r * 1.4;
+        for (let j = 0; j < pp.count; j++) {
+          v.fromBufferAttribute(pp, j);
+          nor.push(v.x, v.y, v.z);
+          pos.push(cx + v.x * sx, cy + v.y * sy, cz + v.z * sz);
+        }
       }
-      const m = b.build(cmat, false)!;
+      const g = new THREE.BufferGeometry();
+      g.setAttribute("position", new THREE.Float32BufferAttribute(pos, 3));
+      g.setAttribute("aN", new THREE.Float32BufferAttribute(nor, 3));
+      g.computeBoundingSphere();
+      const m = new THREE.Mesh(g, this.cloudMat);
+      m.frustumCulled = false;
+      m.renderOrder = 2;
       m.position.set((rng() - 0.5) * 4200, 230 + rng() * 140, (rng() - 0.5) * 4200);
       m.rotation.y = rng() * TAU;
       this.clouds.push(m);
       this.group.add(m);
+      this.ownDisposables.push({ dispose: () => g.dispose() } as never);
     }
+    puff.dispose();
   }
 
   setTimeOfDay(t: number) {
@@ -431,7 +464,13 @@ export class World {
     this.hemi.color.set(0x3d4f8c).lerp(c.set(0xbfe3ff), dayF).lerp(c.set(0xffb08a), sunset * 0.5);
     this.hemi.groundColor.set(0x1d2740).lerp(c.set(0x7a8f5a), dayF);
     this.nightF = 1 - smoothstep(-0.16, 0.06, e);
-    if (this.cloudMat) { const k = 0.1 + 0.42 * dayF; this.cloudMat.emissive.setRGB(k, k * (0.9 + 0.1 * (1 - sunset)), k * (0.85 + 0.15 * (1 - sunset))); }
+    if (this.cloudMat) {
+      const u = this.cloudMat.uniforms;
+      (u.uSun.value as THREE.Vector3).copy(this.sunDir);
+      (u.uLit.value as THREE.Color).set(0x6f7fb0).lerp(c.set(0xffffff), dayF).lerp(c.set(0xffc49a), sunset * 0.7);
+      (u.uShade.value as THREE.Color).set(0x2b3558).lerp(c.set(0x9fb2d2), dayF).lerp(c.set(0xb98aa0), sunset * 0.6);
+      u.uOpacity.value = 0.55 + 0.35 * dayF;
+    }
     this.windowMat.emissiveIntensity = this.nightF * 1.5;
     this.windowMat.color.set(0x9fd0ee).lerp(c.set(0xffe2a0), this.nightF);
     (this.stars.material as THREE.PointsMaterial).opacity = smoothstep(-0.05, -0.3, e);

@@ -1559,28 +1559,30 @@ export class Game {
     const f = this.flight;
     const g = this.plane.group;
     // engine exhaust puffs
-    this.exhaustAcc += dt * (4 + f.throttle * 18);
+    this.exhaustAcc += dt * (24 + f.throttle * 40);
     while (this.exhaustAcc > 1) {
       this.exhaustAcc -= 1;
       for (const s of [-1, 1]) {
         const p = this.tmpV.set(s * 0.9, 0.05, -2.2);
         g.localToWorld(p);
+        // spread spawns along the last frame's path so the trail is a continuous ribbon, not dots
+        const back = Math.random() * dt;
         this.particles.emit(
-          p.x,
-          p.y,
-          p.z,
-          f.vel.x * 0.6 + (Math.random() - 0.5),
-          f.vel.y * 0.6 + 0.4,
-          f.vel.z * 0.6 + (Math.random() - 0.5),
+          p.x - f.vel.x * back,
+          p.y - f.vel.y * back,
+          p.z - f.vel.z * back,
+          f.vel.x * 0.85 + (Math.random() - 0.5) * 0.4,
+          f.vel.y * 0.85 + 0.15,
+          f.vel.z * 0.85 + (Math.random() - 0.5) * 0.4,
+          1.7,
+          0.55,
+          0.82,
+          0.85,
           0.9,
-          0.6,
-          0.75,
-          0.75,
-          0.78,
-          0.35,
+          0.17,
           0,
-          1,
-          2.5,
+          0.6,
+          3.2,
         );
       }
     }

@@ -23,10 +23,10 @@ import {QuranReader} from "./QuranReader";
 const QURAN_VIDEO="https://www.youtube.com/watch?v=JnvWYDDxFuA";
 type Station = Source | Local | {kind:"quran";id:string;url:string};
 const corners = [
-  "Top right",
-  "Top left",
-  "Bottom right",
   "Bottom left",
+  "Bottom right",
+  "Top left",
+  "Top right",
 ] as const;
 const chapters = [
   [0, "Intro"],
@@ -54,7 +54,7 @@ export function WhiskerFM({ game, close }: { game: Game; close: () => void }) {
     [playing, setPlaying] = useState(false),
     [title, setTitle] = useState("Whisker FM");
   const [corner, setCorner] = useState<string>(
-      () => prefs().corner || corners[0],
+      () => (prefs().corner && prefs().corner !== "Top right" ? prefs().corner : corners[0]),
     ),
     [mini, setMini] = useState<boolean>(() => prefs().mini === true),
     [pos, setPos] = useState<{ x: number; y: number } | null>(null),

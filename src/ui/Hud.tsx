@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import type { HudData, ToastMsg } from "../game/Game";
+import { fmtTime, type RaceHud } from "../game/race";
 
 const CARD = ["N", "NE", "E", "SE", "S", "SW", "W", "NW"];
 const cardinal = (h: number) => CARD[Math.round(h / 45) % 8];
@@ -25,6 +26,67 @@ function Horizon({ pitch, bank }: { pitch: number; bank: number }) {
           strokeLinejoin="round"
         />
       </svg>
+    </div>
+  );
+}
+
+const MEDAL_ICO = ["", "🥉", "🥈", "🥇"];
+
+function RaceChips({ r }: { r: RaceHud }) {
+  const target = r.time <= r.next.gold ? ["Gold", r.next.gold] : r.time <= r.next.silver ? ["Silver", r.next.silver] : ["Bronze", r.next.bronze];
+  const over = r.time > r.next.bronze;
+  return (
+    <>
+      <div className="chip race-timer">
+        <span>⏱</span>
+        <b className="tabular-nums">{fmtTime(r.time)}</b>
+      </div>
+      <div className="flex gap-2">
+        <div className="chip">
+          <span>🏁</span>
+          <b className="tabular-nums">{r.gate}/{r.gates}</b>
+        </div>
+        <div className="chip">
+          <span>{over ? "·" : target[0] === "Gold" ? "🥇" : target[0] === "Silver" ? "🥈" : "🥉"}</span>
+          <b className="tabular-nums">{over ? "no medal pace" : fmtTime(target[1] as number)}</b>
+        </div>
+      </div>
+      {r.best > 0 && <div className="chip text-xs">Best {fmtTime(r.best)} {MEDAL_ICO[r.medal]}</div>}
+    </>
+  );
+}
+
+export function RaceCountdown({ r }: { r: RaceHud }) {
+  if (r.state !== "countdown") return null;
+  return (
+    <div className="race-count" aria-live="assertive">
+      <small>{r.rank} · {r.name}</small>
+      <strong key={r.count}>{r.count > 0 ? r.count : "GO!"}</strong>
+    </div>
+  );
+}
+
+export function RaceResult({ r, onRetry, onNext, onMenu, hasNext }: { r: RaceHud; onRetry: () => void; onNext: () => void; onMenu: () => void; hasNext: boolean }) {
+  if (r.state !== "done") return null;
+  const names = ["Course complete", "Bronze", "Silver", "Gold"];
+  return (
+    <div className="race-result" data-flight-ui>
+      <div className="race-roundel" aria-hidden />
+      <small>{r.rank} · {r.name}</small>
+      <h2>{names[r.medal]}</h2>
+      <div className="race-medal">{MEDAL_ICO[r.medal] || "🏁"}</div>
+      <div className="race-time">{fmtTime(r.last)}{r.newBest ? <em>NEW BEST</em> : null}</div>
+      <div className="race-par">
+        <span className={r.medal >= 3 ? "on" : ""}>🥇 {fmtTime(r.next.gold)}</span>
+        <span className={r.medal >= 2 ? "on" : ""}>🥈 {fmtTime(r.next.silver)}</span>
+        <span className={r.medal >= 1 ? "on" : ""}>🥉 {fmtTime(r.next.bronze)}</span>
+      </div>
+      <div className="race-btns">
+        <button onClick={onRetry}>↻ Fly again</button>
+        {hasNext && r.medal >= 1 && <button className="go" onClick={onNext}>Next sortie ▸</button>}
+        <button onClick={onMenu}>Free Flight</button>
+      </div>
+      {r.medal === 0 && <p>Bronze needed to unlock the next sortie. Cut the corners, keep your speed up.</p>}
     </div>
   );
 }
@@ -90,7 +152,9 @@ export function Hud({
     <div className="pointer-events-none fixed inset-0 z-20 select-none">
       {/* top-left stats */}
       <div className="hud-scores absolute left-4 top-4 flex flex-col gap-2">
-        {h.activity === "war" ? null : h.activity === "flight" ? (
+        {h.activity === "war" ? null : h.activity === "race" && h.race ? (
+          <RaceChips r={h.race} />
+        ) : h.activity === "flight" ? (
           <>
             <div className="chip text-lg">
               <span>⭐</span>
@@ -152,7 +216,7 @@ export function Hud({
             >
               ⬆️
             </span>
-            <span>Next ring</span>
+            <span>{h.activity === "race" ? "Next gate" : "Next ring"}</span>
             <b className="tabular-nums">
               {h.ring.dist > 1000
                 ? (h.ring.dist / 1000).toFixed(1) + " km"

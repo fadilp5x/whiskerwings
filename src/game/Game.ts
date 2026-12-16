@@ -1,5 +1,6 @@
 import * as THREE from "three";
 import { Post } from "./post";
+import { Race, RACE_LEVELS, fmtTime, type RaceHud } from "./race";
 import { AudioEngine, STATIONS } from "./audio";
 import { Roadster, STAMPS } from "./car";
 import { SkyPatrol } from "./patrol";
@@ -28,7 +29,7 @@ import {
   type DefenseId, type PlaneUpgradeId, type Profile, type RealmId, type RocketId, type TimeId, type WeatherId,
 } from "./catalog";
 
-export type Activity = "flight" | "road" | "patrol" | "war";
+export type Activity = "flight" | "road" | "patrol" | "war" | "race";
 export interface WarLaunch {
   realm: RealmId;
   time: TimeId;
@@ -101,6 +102,7 @@ export interface HudData {
   muted: boolean;
   lights: boolean;
   ring: { dist: number; rel: number } | null;
+  race: RaceHud | null;
   outOfBounds: boolean;
   mapBig: boolean;
   hudHidden: boolean;
@@ -250,6 +252,8 @@ export class Game {
   warCfg: WarLaunch = { realm: "island", time: "morning", weather: "clear", difficulty: 1, lockTime: false };
   private islandHash: ColliderHash;
   activity: Activity = "flight";
+  race: Race;
+  raceLevel = 0;
   car: Roadster;
   patrol: SkyPatrol;
   destination: Destination | null = null;
@@ -331,6 +335,7 @@ export class Game {
     this.post = new Post(this.renderer, this.scene, this.camera);
     this.life = new Life(this.scene, this.particles);
     this.pickups = new Pickups(this.scene, this.particles);
+    this.race = new Race(this.scene);
     this.plane = createPlaneModel({ rig: true });
     this.scene.add(this.plane.group);
     this.plane.group.traverse((o) => {
@@ -516,9 +521,11 @@ export class Game {
     if (prev === "war" && next !== "war") this.leaveWar();
     if (next === "war") return this.enterWar();
     this.patrol.end();
+    if (prev === "race" && next !== "race") this.race.end();
     this.activity = next;
     this.mapBig = false;
     this.pickups.group.visible = next === "flight";
+    this.race.group.visible = next === "race";
     this.car.showStops(next === "road");
     this.plane.group.visible = next !== "road";
     this.car.group.visible = this.realmId === "island";
@@ -540,7 +547,7 @@ export class Game {
           z: stamp.point[1],
         };
     } else {
-      if (next === "patrol" && (f.grounded || prev === "road" || launch))
+      if ((next === "patrol" || next === "race") && (f.grounded || prev === "road" || launch))
         f.reset("air");
       else if (prev === "road" && !launch) {
         const p = this.car.group.position;
@@ -550,9 +557,23 @@ export class Game {
         f.headingDeg = ((-this.car.yaw * 180) / Math.PI + 720) % 360;
         this.car.place(p.x + 5, p.z + 3, this.car.yaw);
       }
+      if (next === "race") {
+        const st = this.race.start(this.raceLevel);
+        f.pos.copy(st.pos);
+        f.quat.setFromEuler(new THREE.Euler(0, st.yaw, 0, "YXZ"));
+        f.headingDeg = ((-st.yaw * 180) / Math.PI + 720) % 360;
+        f.vel.set(-Math.sin(st.yaw) * 34, 0, -Math.cos(st.yaw) * 34);
+        f.throttle = 0.7;
+        this.world.tod = st.tod;
+        this.world.autoTime = false;
+        this.todTarget = null;
+        this.lights = this.race.level.night === true;
+      }
       this.prevPos.copy(f.pos);
       this.snapCamera();
-      if (next === "patrol") {
+      if (next === "race") {
+        this.toast(`${this.race.level.rank} · ${this.race.level.name}`, "🏁");
+      } else if (next === "patrol") {
         this.patrol.start(f);
         this.cueTower("alert");
       } else if (launch || prev === "road")
@@ -565,6 +586,11 @@ export class Game {
     }
     this.pushHud();
     return true;
+  }
+  startRace(level: number) {
+    this.raceLevel = Math.max(0, Math.min(RACE_LEVELS.length - 1, level));
+    this.switchActivity("race", true);
+    this.pushHud();
   }
   startPlay(airborne: boolean, activity: Activity = "flight", opts?: { time?: TimeId; weather?: WeatherId; lockTime?: boolean }) {
     this.flight.reset(airborne ? "air" : "runway");
@@ -1457,6 +1483,24 @@ export class Game {
     // ---- world
     this.updateCamera(dt);
     this.worldUpdate(dt, f.pos);
+    if (this.activity === "race")
+      this.race.update(dt, this.t, f.pos, this.prevPos, {
+        tick: () => this.audio.chime(0),
+        go: () => {
+          this.audio.chime(6);
+          this.toast("GO! GO! GO!", "🏁", "points");
+        },
+        gate: (i, total) => {
+          this.ringsFX.spawn(f.pos);
+          this.audio.chime(Math.min(i, 7));
+          if (i < total) this.toast(`Gate ${i}/${total}`, "🟡", "points");
+        },
+        finish: (medal, time, nb) => {
+          this.audio.chime(8);
+          this.toast(`${["Course complete", "Bronze", "Silver", "Gold"][medal]} · ${fmtTime(time)}${nb ? " · new best!" : ""}`, "🏅", "points");
+          if (medal === 3) this.unlock("ring5");
+        },
+      });
     if (this.activity === "flight")
       this.pickups.update(dt, this.t, f.pos, this.prevPos, {
         ring: (i, total) => {
@@ -1927,6 +1971,12 @@ export class Game {
         rel: ((brg - f.headingDeg + 540) % 360) - 180,
       };
     }
+    let raceRing: HudData["ring"] = null;
+    const rn = this.activity === "race" ? this.race.next : null;
+    if (rn) {
+      const brg = (Math.atan2(rn.pos.x - f.pos.x, -(rn.pos.z - f.pos.z)) * 180) / Math.PI;
+      raceRing = { dist: rn.pos.distanceTo(f.pos), rel: ((brg - f.headingDeg + 540) % 360) - 180 };
+    }
     const h24 = this.world.tod * 24;
     const hh = Math.floor(h24),
       mm = Math.floor((h24 - hh) * 60);
@@ -1998,10 +2048,11 @@ export class Game {
       camMode: CAM_NAMES[this.camMode],
       stall: !driving && f.stalled,
       onGround: driving || f.grounded,
-      hint: driving || this.activity === "patrol" || this.activity === "war" ? "" : hint,
+      hint: driving || this.activity === "patrol" || this.activity === "war" || this.activity === "race" ? "" : hint,
       muted: this.audio.muted,
       lights: this.lights,
-      ring: this.activity === "flight" ? ringInfo : null,
+      ring: this.activity === "flight" ? ringInfo : this.activity === "race" ? raceRing : null,
+      race: this.activity === "race" ? this.race.hud() : null,
       outOfBounds: f.outOfBounds,
       mapBig: this.mapBig,
       hudHidden: this.hudHidden,

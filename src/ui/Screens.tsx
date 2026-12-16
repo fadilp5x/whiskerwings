@@ -1,4 +1,6 @@
 import { useEffect, useState } from "react";
+import type { Profile } from "../game/catalog";
+import { pilotXp, rankInfo } from "./rank";
 
 export function CatLogo({ size = 110 }: { size?: number }) {
   return (
@@ -112,11 +114,20 @@ export function Loading({
           a peaceful flight for tired humans
         </p>
         <div className="mt-8 w-[min(80vw,460px)]">
-          <div className="h-5 overflow-hidden rounded-full bg-black/25 p-[3px] shadow-inner">
+          <div className="relative">
+            <div className="h-5 overflow-hidden rounded-full bg-black/25 p-[3px] shadow-inner">
+              <div
+                className="h-full rounded-full bg-gradient-to-r from-[#ffe27a] to-[#ff9d3d] transition-[width] duration-300"
+                style={{ width: `${Math.max(3, Math.round(progress * 100))}%`, boxShadow: "0 0 12px rgba(255,190,60,.7)" }}
+              />
+            </div>
             <div
-              className="h-full rounded-full bg-gradient-to-r from-[#ffe27a] to-[#ff9d3d] transition-[width] duration-300"
-              style={{ width: `${Math.round(progress * 100)}%` }}
-            />
+              className="absolute -top-6 text-3xl transition-[left] duration-300"
+              style={{ left: `calc(${Math.round(progress * 100)}% - 20px)`, animation: "floaty 1.6s ease-in-out infinite", filter: "drop-shadow(0 3px 3px rgba(0,0,0,.35))" }}
+              aria-hidden
+            >
+              🛩️
+            </div>
           </div>
           <div className="mt-2 flex justify-between text-sm font-semibold text-[#3a2a00]/80">
             <span>{error ? "Oh no!" : label}</span>
@@ -238,19 +249,48 @@ export function Intro({ onDone }: { onDone: () => void }) {
   );
 }
 
+const MENU_TIPS = [
+  "Fly low over the lake at sunset. The water glitters.",
+  "Golden ring ahead? Gold means next, teal means later.",
+  "Press L at night for landing lights and the searchlight.",
+  "Press T to jump to sunset... or midnight.",
+  "Whisker FM keeps you company on long flights.",
+  "The northern lights only show after dark. Wait for them.",
+];
+
+function Ico({ n }: { n: "pad" | "gear" | "cup" | "wrench" | "paw" }) {
+  const c = { fill: "none", stroke: "currentColor", strokeWidth: 2, strokeLinecap: "round", strokeLinejoin: "round" } as const;
+  return (
+    <svg width="26" height="26" viewBox="0 0 24 24" aria-hidden {...c}>
+      {n === "pad" && <><rect x="2" y="7" width="20" height="11" rx="5" /><path d="M7 10v5M4.5 12.5h5" /><circle cx="16" cy="11.5" r=".6" /><circle cx="18.5" cy="13.5" r=".6" /></>}
+      {n === "gear" && <><circle cx="12" cy="12" r="3" /><path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M4.9 19.1L7 17M17 7l2.1-2.1" /></>}
+      {n === "cup" && <><path d="M7 4h10v5a5 5 0 0 1-10 0z" /><path d="M7 6H4v2a3 3 0 0 0 3 3M17 6h3v2a3 3 0 0 1-3 3M12 14v4M8 20h8" /></>}
+      {n === "wrench" && <path d="M14.5 6.5a4 4 0 0 0-5 5L3 18l3 3 6.5-6.5a4 4 0 0 0 5-5l-2.5 2.5-2.5-.5-.5-2.5z" />}
+      {n === "paw" && <><circle cx="7" cy="9" r="1.6" /><circle cx="12" cy="6.5" r="1.6" /><circle cx="17" cy="9" r="1.6" /><path d="M12 11c-3 0-5 3-5 5.2 0 1.6 1.5 2.3 3 1.8 1.2-.4 1.8-.4 4 0 1.5.5 3-.2 3-1.8C17 14 15 11 12 11z" /></>}
+    </svg>
+  );
+}
+
 export function Menu({
   onPlay,
   onPanel,
   onWar,
   unlocked,
   total,
+  profile,
 }: {
   onWar?: () => void;
   onPlay: () => void;
   onPanel: (p: "controls" | "settings" | "credits" | "achievements") => void;
   unlocked: number;
   total: number;
+  profile?: Profile;
 }) {
+  const [tip, setTip] = useState(() => Math.floor(Math.random() * MENU_TIPS.length));
+  useEffect(() => {
+    const t = setInterval(() => setTip((x) => (x + 1) % MENU_TIPS.length), 5200);
+    return () => clearInterval(t);
+  }, []);
   useEffect(() => {
     const k = (e: KeyboardEvent) => {
       if (e.code === "Enter" && !(e.target as Element)?.closest?.("select,button,a")) onPlay();
@@ -258,43 +298,66 @@ export function Menu({
     window.addEventListener("keydown", k);
     return () => window.removeEventListener("keydown", k);
   }, [onPlay]);
+  const rk = rankInfo(pilotXp(profile, unlocked));
   return (
-    <div
-      className="island-menu fixed inset-0 z-30 flex items-center"
-      style={{ background: "linear-gradient(90deg, rgba(8,12,30,0.78) 0%, rgba(8,12,30,0.35) 45%, transparent 70%)" }}
-    >
-      <div className="anim-slideUp ml-[6vw] flex w-[min(86vw,440px)] flex-col gap-3">
-        <div className="flex items-center gap-3">
-          <CatLogo size={72} />
-          <h1 className="title-gradient text-5xl font-bold leading-none sm:text-6xl">
-            WHISKER
-            <br />
-            WINGS
-          </h1>
+    <div className="arc-menu island-menu fixed inset-0 z-30">
+      <div className="arc-sparkles" aria-hidden>
+        {Array.from({ length: 16 }, (_, i) => (
+          <i key={i} style={{ left: `${(i * 37) % 100}%`, animationDelay: `${-(i * 1.7) % 14}s`, animationDuration: `${9 + (i % 5) * 2}s`, fontSize: `${6 + (i % 4) * 3}px` }} />
+        ))}
+      </div>
+      <section className="arc-left">
+        <div className="arc-brand">
+          <div className="arc-logo"><CatLogo size={78} /></div>
+          <h1 className="arc-title">WHISKER<br />WINGS</h1>
         </div>
-        <p className="outing-copy">A cosy low-poly flight over Sunny Whisker Village, and a war to defend it.</p>
-        <button className="btn btn-primary !py-4 !text-2xl" onClick={onPlay}>
-          ▶&nbsp; PLAY NOW <span className="ml-2 text-sm font-medium opacity-70">Enter</span>
+        <p className="arc-sub">A cosy low-poly flight over Whisker Village, and a war to defend it.</p>
+        <button className="arc-play" onClick={onPlay}>
+          <span className="arc-play-ico">▶</span>
+          <span className="arc-play-txt">PLAY NOW<small>Take off with Milo</small></span>
+          <kbd>Enter</kbd>
+          <i className="arc-shine" aria-hidden />
         </button>
-        <div className="grid grid-cols-2 gap-3">
-          <button className="btn" onClick={() => onPanel("controls")}>🎮&nbsp; How to play</button>
-          <button className="btn" onClick={() => onPanel("settings")}>⚙️&nbsp; Settings</button>
-          <button className="btn" onClick={() => onPanel("achievements")}>🏆&nbsp; Awards {unlocked}/{total}</button>
+        <div className="arc-tiles">
+          <button onClick={() => onPanel("controls")}><Ico n="pad" /><b>How to play</b><small>Controls</small></button>
+          <button onClick={() => onPanel("achievements")}><Ico n="cup" /><b>Awards</b><small>{unlocked} / {total}</small></button>
           {onWar ? (
-            <button className="btn" onClick={onWar}>🛠&nbsp; Hangar & Village</button>
+            <button onClick={onWar}><Ico n="wrench" /><b>Hangar</b><small>Upgrades</small></button>
           ) : (
-            <button className="btn" onClick={() => onPanel("credits")}>🐾&nbsp; Credits</button>
+            <button onClick={() => onPanel("credits")}><Ico n="paw" /><b>Credits</b><small>Island Club</small></button>
           )}
+          <button onClick={() => onPanel("settings")}><Ico n="gear" /><b>Settings</b><small>Graphics, glow</small></button>
         </div>
-        <button className="pf-link" onClick={() => onPanel("credits")}>🐾 Credits</button>
+        <div className="arc-tip" key={tip}><span>💡</span>{MENU_TIPS[tip]}</div>
+      </section>
+      <aside className="arc-card" aria-label="Pilot card">
+        <div className="arc-card-top">
+          <div className="arc-avatar"><CatLogo size={46} /></div>
+          <div>
+            <div className="arc-name">{profile?.name ?? "Milo"}</div>
+            <div className="arc-rank">Rank {rk.level} · {rk.title}</div>
+          </div>
+        </div>
+        <div className="arc-xp" role="progressbar" aria-valuenow={Math.round(rk.pct * 100)} aria-valuemin={0} aria-valuemax={100}>
+          <div style={{ width: `${Math.max(4, rk.pct * 100)}%` }} />
+        </div>
+        <div className="arc-xp-l">
+          <span>{rk.xp} XP</span>
+          <span>{rk.maxed ? "Max rank" : `${rk.hi - rk.xp} to rank ${rk.level + 1}`}</span>
+        </div>
+        <div className="arc-stats">
+          <div><b>🪙 {profile?.coins ?? 0}</b><small>coins</small></div>
+          <div><b>🏆 {unlocked}/{total}</b><small>awards</small></div>
+          <div><b>🌊 {profile?.stats.bestWave ?? 0}</b><small>best wave</small></div>
+          <div><b>🔥 {profile?.stats.structures ?? 0}</b><small>estates burned</small></div>
+        </div>
+      </aside>
+      <div className="arc-foot">
+        <span>Island Club · created by{" "}
+          <a href="https://github.com/fadilp5x" target="_blank" rel="noreferrer">fadilp5x</a>
+        </span>
+        <span className="arc-foot-r">Best with headphones 🎧 · Fullscreen F11</span>
       </div>
-      <div className="absolute bottom-4 left-[6vw] text-sm text-white/60">
-        Island Club · created by{" "}
-        <a className="pointer-events-auto font-semibold text-[#ffd84a] underline" href="https://github.com/fadilp5x" target="_blank" rel="noreferrer">
-          fadilp5x
-        </a>
-      </div>
-      <div className="absolute bottom-4 right-5 hidden text-sm text-white/60 sm:block">Best with headphones 🎧 · Fullscreen: F11</div>
     </div>
   );
 }

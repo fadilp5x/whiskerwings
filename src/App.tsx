@@ -25,6 +25,7 @@ import "./ui/war.css";
 import "./ui/play.css";
 import "./ui/race.css";
 import { pilotXp } from "./ui/rank";
+import "./ui/arcade.css";
 
 type Phase = "loading" | "intro" | "menu" | "playing";
 type PanelName = "controls" | "settings" | "credits" | "achievements" | "chart" | "warroom" | null;
@@ -248,7 +249,7 @@ export default function GameClient() {
       {phase === "loading" && <Loading progress={progress} label={label} ready={ready} error={error} onStart={onStart} />}
       {phase === "intro" && <Intro onDone={onIntroDone} />}
       {phase === "menu" && !panel && !flow && (
-        <Menu onPlay={() => { gameRef.current?.click(); setFlow(true); }} onPanel={openPanel} onWar={openWarRoom} unlocked={unlocked} total={ach.length} />
+        <Menu onPlay={() => { gameRef.current?.click(); setFlow(true); }} onPanel={openPanel} onWar={openWarRoom} unlocked={unlocked} total={ach.length} profile={game?.profile} />
       )}
       {phase === "menu" && !panel && flow && game && (
         <PlayFlow

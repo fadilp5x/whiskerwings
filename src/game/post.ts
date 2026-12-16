@@ -1,4 +1,9 @@
 import * as THREE from "three";
+import { EffectComposer } from "three/examples/jsm/postprocessing/EffectComposer.js";
+import { RenderPass } from "three/examples/jsm/postprocessing/RenderPass.js";
+import { UnrealBloomPass } from "three/examples/jsm/postprocessing/UnrealBloomPass.js";
+import { OutputPass } from "three/examples/jsm/postprocessing/OutputPass.js";
+import type { GlowMode } from "./glowState";
 
 /**
  * Screen-space finish for the low-poly look. The renderer does the heavy lifting (Neutral tone mapping keeps the
@@ -8,6 +13,9 @@ import * as THREE from "three";
 export class Post {
   private el: HTMLDivElement;
   private enabled = true;
+  private quality: "low" | "medium" | "high" = "medium";
+  private glowMode: GlowMode = "soft";
+  private composer: EffectComposer | null = null;
 
   constructor(
     private renderer: THREE.WebGLRenderer,
@@ -29,6 +37,7 @@ export class Post {
   }
 
   configure(quality: "low" | "medium" | "high", _touch: boolean) {
+    this.quality = quality;
     this.enabled = quality !== "low";
     this.el.style.opacity = this.enabled ? "1" : "0";
   }
@@ -45,13 +54,39 @@ export class Post {
     }
   }
 
-  setSize(_w: number, _h: number, _pr: number) {}
+  setGlow(m: GlowMode) {
+    this.glowMode = m;
+  }
+
+  setSize(w: number, h: number, pr: number) {
+    this.composer?.setPixelRatio(pr);
+    this.composer?.setSize(w, h);
+  }
+
+  /** Experimental real bloom (EffectComposer). Only runs when chosen in Settings, never on Low. */
+  private ensureComposer() {
+    if (this.composer) return;
+    const size = this.renderer.getSize(new THREE.Vector2());
+    const rt = new THREE.WebGLRenderTarget(size.x, size.y, { type: THREE.HalfFloatType, samples: 4 });
+    this.composer = new EffectComposer(this.renderer, rt);
+    this.composer.setPixelRatio(this.renderer.getPixelRatio());
+    this.composer.addPass(new RenderPass(this.scene, this.camera));
+    this.composer.addPass(new UnrealBloomPass(new THREE.Vector2(size.x, size.y), 0.35, 0.6, 0.92));
+    this.composer.addPass(new OutputPass());
+  }
 
   render(_dt: number) {
+    const forced = new URLSearchParams(location.search).get("bloom") === "1";
+    if ((this.glowMode === "bloom" || forced) && this.quality !== "low") {
+      this.ensureComposer();
+      this.composer!.render();
+      return;
+    }
     this.renderer.render(this.scene, this.camera);
   }
 
   dispose() {
+    this.composer?.dispose();
     this.el.remove();
   }
 }

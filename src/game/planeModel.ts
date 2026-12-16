@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import { glowState } from "./glowState";
 import { glowTexture, setConeOpacity, softCone } from "./lightcone";
 import { GeoBuilder, PRIM as P } from "./geo";
 import { clamp, damp } from "./noise";
@@ -460,9 +461,9 @@ export function createPlaneModel(opts: { body?: number; accent?: number; cat?: b
         l.coneK += ((s.lights ? 0.12 + 0.42 * dark : 0) - l.coneK) * kk;
         setConeOpacity(l.cone, Math.max(0, l.coneK));
       }
-      for (const lf of lampFlareRef) lf.opacity += ((s.lights ? 0.95 : 0) - lf.opacity) * kk;
+      for (const lf of lampFlareRef) lf.opacity += ((s.lights ? 0.95 * glowState.k : 0) - lf.opacity) * kk;
       const strobeOn = (s.time % 1.4) < 0.09 || (s.time % 1.4) > 0.22 && (s.time % 1.4) < 0.29;
-      for (const f of flares) f.mat.opacity = Math.min(1, dark * 1.4) * (f.strobe ? (strobeOn ? 1 : 0) : blinkOn ? 1 : 0.55);
+      for (const f of flares) f.mat.opacity = glowState.k * Math.min(1, dark * 1.4) * (f.strobe ? (strobeOn ? 1 : 0) : blinkOn ? 1 : 0.55);
     }
 
     if (!withCat) return;

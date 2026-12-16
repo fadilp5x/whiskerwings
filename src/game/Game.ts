@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import { glowState, type GlowMode } from "./glowState";
 import { Post } from "./post";
 import { AudioEngine, STATIONS } from "./audio";
 import { Roadster, STAMPS } from "./car";
@@ -50,6 +51,7 @@ export interface Settings {
   shake: boolean;
   hints: boolean;
   bombCam: boolean;
+  glow: GlowMode;
 }
 export const DEFAULT_SETTINGS: Settings = {
   touch: "auto",
@@ -62,6 +64,7 @@ export const DEFAULT_SETTINGS: Settings = {
   shake: true,
   hints: true,
   bombCam: true,
+  glow: "soft",
 };
 
 export interface HudData {
@@ -642,6 +645,8 @@ export class Game {
           : Math.min(window.devicePixelRatio, 2);
     this.renderer.setPixelRatio(touchDetected() ? Math.min(pr, 1.5) : pr);
     this.post.configure(s.quality, touchDetected());
+    this.post.setGlow(s.glow ?? "soft");
+    glowState.k = (s.glow ?? "soft") === "off" ? 0 : s.glow === "bloom" ? 0.55 : 1;
     this.world.grass?.setEnabled(s.quality !== "low");
     this.world.aurora?.setQuality(s.quality);
     this.plane?.setLightShadows(s.quality === "high" && !touchDetected());

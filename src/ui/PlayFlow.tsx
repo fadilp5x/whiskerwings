@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import type { Activity, WarLaunch } from "../game/Game";
+import { RACE_LEVELS, fmtTime, loadRaceSave, raceUnlocked } from "../game/race";
 import { REALMS, TIMES, WEATHERS, realmMeta, type RealmId, type TimeId, type WeatherId } from "../game/catalog";
 
 /**
@@ -16,6 +17,7 @@ export interface PlayChoice {
   weather: WeatherId;
   lockTime: boolean;
   war: WarLaunch;
+  raceLevel: number;
 }
 
 interface ModeInfo {
@@ -88,6 +90,24 @@ const MODES: ModeInfo[] = [
     art: "linear-gradient(160deg,#6aa8ff 0%,#a98bff 55%,#ffb3d1 100%)",
   },
   {
+    id: "race",
+    icon: "🏁",
+    name: "Air Race",
+    tag: "RAF career",
+    tone: "light",
+    blurb: "Five timed sorties through the gates, from Pilot Officer to Wing Commander. Win bronze, silver and gold.",
+    bullets: ["Fly the gate courses against the clock", "Medals unlock the next sortie", "Beat your own best time"],
+    goal: "Fly through every gate in order, as fast as you can. Gold means beating the par time. A bronze medal unlocks the next sortie.",
+    keys: [
+      ["Shift / Ctrl", "Throttle up / down"],
+      ["W  S", "Nose down / up"],
+      ["A  D", "Bank left / right"],
+      ["L", "Landing lights (night sortie)"],
+    ],
+    touch: "Left stick steers, the slider is throttle. Follow the gold gate and the beam of light.",
+    art: "linear-gradient(160deg,#2a5fb8 0%,#e8e8f0 52%,#d71f2a 100%)",
+  },
+  {
     id: "war",
     icon: "⚔️",
     name: "Black Dog War",
@@ -108,11 +128,12 @@ const MODES: ModeInfo[] = [
   },
 ];
 
-const PIPS: Record<string, [number, number, number]> = { flight: [5, 1, 0], road: [5, 1, 0], patrol: [3, 3, 2], war: [1, 5, 5] };
+const PIPS: Record<string, [number, number, number]> = { flight: [5, 1, 0], road: [5, 1, 0], patrol: [3, 3, 2], race: [3, 4, 0], war: [1, 5, 5] };
 const SCENE: Record<string, [string, string, string]> = {
   flight: ["#5fa9d8", "#3f8f6a", "#ffe58a"],
   road: ["#d98a3f", "#6c9a4a", "#fff1b0"],
   patrol: ["#6d58c8", "#46408f", "#ffd1e8"],
+  race: ["#2a5fb8", "#14306e", "#ffd1d1"],
   war: ["#8a1f2a", "#2a1030", "#ffb36b"],
 };
 function Scene({ id }: { id: string }) {
@@ -137,6 +158,7 @@ export function loadChoice(): PlayChoice {
     weather: "clear",
     lockTime: false,
     war: { realm: "island", time: "morning", weather: "clear", difficulty: 1, lockTime: false },
+    raceLevel: 0,
   };
   try {
     const raw = localStorage.getItem(KEY);
@@ -335,6 +357,35 @@ export function PlayFlow({
                 </>
               )}
 
+              {c.activity === "race" && (
+                <>
+                  <h4>Choose your sortie</h4>
+                  <div className="race-levels">
+                    {RACE_LEVELS.map((lv, i) => {
+                      const sv = loadRaceSave();
+                      const open = raceUnlocked(i, sv);
+                      const m = sv.medal[lv.id] ?? 0;
+                      return (
+                        <button
+                          key={lv.id}
+                          disabled={!open}
+                          aria-pressed={c.raceLevel === i}
+                          onClick={() => setC((s) => ({ ...s, raceLevel: i }))}
+                        >
+                          <i className="race-no" style={{ color: open ? "#fff" : undefined, textShadow: "0 1px 3px #000" }}>{open ? i + 1 : "🔒"}</i>
+                          <span>
+                            <b>{lv.name}</b>
+                            <small>{lv.rank} · {lv.place}</small>
+                          </span>
+                          <em>{["", "🥉", "🥈", "🥇"][m]} {sv.best[lv.id] ? fmtTime(sv.best[lv.id]) : open ? "no time yet" : "locked"}</em>
+                        </button>
+                      );
+                    })}
+                  </div>
+                  <p className="pf-hint">{RACE_LEVELS[c.raceLevel]?.briefing}</p>
+                </>
+              )}
+
               {c.activity === "flight" && (
                 <>
                   <h4>Start</h4>
@@ -350,6 +401,7 @@ export function PlayFlow({
                 </>
               )}
 
+              {c.activity !== "race" && (<>
               <h4>{isWar ? "3 · Time of day" : "Time of day"}</h4>
               <div className="pf-chips">
                 {TIMES.map((t) => (
@@ -370,6 +422,7 @@ export function PlayFlow({
                 <input type="checkbox" checked={lockValue} onChange={(e) => setLock(e.target.checked)} />
                 Keep this time of day (otherwise the sun moves while you play)
               </label>
+              </>)}
             </section>
 
             <aside className="pf-brief">

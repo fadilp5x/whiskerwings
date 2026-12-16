@@ -10,7 +10,8 @@ import {
   type WarLaunch,
 } from "./game/Game";
 import type { TimeId, WeatherId } from "./game/catalog";
-import { Hud, Toasts } from "./ui/Hud";
+import { Hud, RaceCountdown, RaceResult, Toasts } from "./ui/Hud";
+import { RACE_LEVELS } from "./game/race";
 import { AchievementsPanel, ControlsPanel, CreditsPanel, SettingsPanel } from "./ui/Panels";
 import { Intro, Loading, Menu, Pause } from "./ui/Screens";
 import { WhiskerFM } from "./ui/WhiskerFM";
@@ -257,7 +258,10 @@ export default function GameClient() {
           onLaunch={(c: PlayChoice) => {
             setFlow(false);
             if (c.activity === "war") void startWar(c.war);
-            else onPlay(c.airborne, c.activity, { time: c.time, weather: c.weather, lockTime: c.lockTime });
+            else if (c.activity === "race") {
+              if (gameRef.current) gameRef.current.raceLevel = c.raceLevel;
+              onPlay(true, "race");
+            } else onPlay(c.airborne, c.activity, { time: c.time, weather: c.weather, lockTime: c.lockTime });
           }}
         />
       )}
@@ -298,6 +302,7 @@ export default function GameClient() {
                 <option value="flight">Free Flight</option>
                 <option value="road">Road Trip</option>
                 <option value="patrol">Sky Patrol</option>
+                <option value="race">Air Race</option>
               </select>
               <button onClick={openWarRoom}>⚔ War Room</button>
               <button
@@ -349,6 +354,18 @@ export default function GameClient() {
               <button onClick={() => game.switchActivity("patrol")}>Fly again</button>
               <button onClick={() => game.switchActivity("flight")}>Return to Free Flight</button>
             </div>
+          )}
+          {hud.activity === "race" && hud.race && !paused && (
+            <>
+              <RaceCountdown r={hud.race} />
+              <RaceResult
+                r={hud.race}
+                hasNext={hud.race.level < RACE_LEVELS.length - 1}
+                onRetry={() => game.startRace(hud.race!.level)}
+                onNext={() => game.startRace(hud.race!.level + 1)}
+                onMenu={() => game.switchActivity("flight")}
+              />
+            </>
           )}
           {panel === "chart" && <FlightChart game={game} onClose={closeChart} />}
         </>

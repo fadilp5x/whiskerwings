@@ -71,3 +71,36 @@
 .pf-pip i { width: 14px; height: 8px; border-radius: 3px; background: rgba(255,255,255,.14); } .pf-pip i.on { background: linear-gradient(180deg, #ffe27a, #ffb400); box-shadow: 0 0 6px rgba(255,200,40,.6); }
 .pf-pip.danger i.on { background: linear-gradient(180deg, #ff9a7a, #e5322d); box-shadow: 0 0 6px rgba(255,80,60,.6); }
 .pf-best { display: inline-flex; align-self: flex-start; font-size: .74rem; font-weight: 700; padding: 3px 10px; border-radius: 999px; color: #3a2a00; background: linear-gradient(180deg, #ffe27a, #ffc21a); }
+
+/* ===================== AIR RACE ===================== */
+.race-count { position: fixed; left: 50%; top: 30%; transform: translateX(-50%); z-index: 24; text-align: center; pointer-events: none; }
+.race-count small { display: block; letter-spacing: .24em; text-transform: uppercase; font-size: .8rem; color: #fff; text-shadow: 0 2px 8px #000; margin-bottom: 4px; }
+.race-count strong { display: block; font-size: 8rem; line-height: 1; font-weight: 800; color: #ffd84a; text-shadow: 0 6px 0 #8a4b00, 0 14px 30px rgba(0,0,0,.5); animation: raceTick 1s ease-out both; }
+@keyframes raceTick { from { transform: scale(1.8); opacity: 0; } 25% { opacity: 1; } to { transform: scale(1); opacity: .95; } }
+.race-timer b { font-size: 1.6rem; }
+.race-result { position: fixed; left: calc(50% - min(46vw, 200px)); top: 16vh; z-index: 28; width: min(92vw, 400px); padding: 22px 22px 18px; border-radius: 22px; text-align: center; color: #fff;
+  background: linear-gradient(180deg, rgba(14,34,84,.94), rgba(8,14,40,.96)); border: 2px solid rgba(255,255,255,.3); box-shadow: 0 30px 80px rgba(0,0,0,.6); animation: popIn .4s cubic-bezier(.2,1.3,.4,1) both; pointer-events: auto; }
+.race-result small { letter-spacing: .16em; text-transform: uppercase; color: #ffb3b8; font-size: .74rem; }
+.race-result h2 { margin: 4px 0 0; font-size: 2rem; font-weight: 800; }
+.race-roundel { position: absolute; left: 50%; top: -34px; transform: translateX(-50%); width: 64px; height: 64px; border-radius: 50%;
+  background: radial-gradient(circle, #d71f2a 0 26%, #f4f4f4 27% 48%, #0b2a6b 49% 100%); border: 3px solid #fff; box-shadow: 0 8px 18px rgba(0,0,0,.5); }
+.race-result { margin-top: 0; padding-top: 40px; }
+.race-medal { font-size: 4rem; margin: 2px 0; filter: drop-shadow(0 6px 10px rgba(0,0,0,.5)); animation: floaty 2.4s ease-in-out infinite; }
+.race-time { font-size: 2.2rem; font-weight: 800; font-variant-numeric: tabular-nums; }
+.race-time em { display: inline-block; margin-left: 10px; font-size: .7rem; font-style: normal; letter-spacing: .1em; padding: 3px 9px; border-radius: 999px; background: #ffd84a; color: #3a2a00; vertical-align: middle; }
+.race-par { display: flex; justify-content: center; gap: 10px; margin: 10px 0 14px; font-size: .85rem; }
+.race-par span { padding: 4px 10px; border-radius: 999px; background: rgba(255,255,255,.08); color: rgba(255,255,255,.55); } .race-par span.on { background: rgba(255,216,74,.25); color: #fff; border: 1px solid rgba(255,216,74,.6); }
+.race-btns { display: flex; gap: 8px; justify-content: center; flex-wrap: wrap; }
+.race-btns button { font: inherit; font-weight: 700; color: #fff; padding: 9px 16px; border-radius: 12px; cursor: pointer; background: rgba(255,255,255,.12); border: 1px solid rgba(255,255,255,.3); }
+.race-btns button:hover { background: rgba(255,255,255,.22); }
+.race-btns .go { color: #3a2a00; background: linear-gradient(180deg, #ffe27a, #ffc21a); border: none; box-shadow: 0 4px 0 #b37d00; }
+.race-result p { margin: 12px 0 0; font-size: .85rem; color: rgba(255,255,255,.7); }
+.race-levels { display: grid; gap: 8px; }
+.race-levels button { font: inherit; color: #fff; display: flex; align-items: center; gap: 12px; padding: 10px 12px; border-radius: 14px; cursor: pointer; text-align: left; background: rgba(255,255,255,.06); border: 2px solid rgba(255,255,255,.14); }
+.race-levels button:hover:not(:disabled) { border-color: #ffd84a; }
+.race-levels button[aria-pressed="true"] { border-color: #ffd84a; background: rgba(255,216,74,.12); }
+.race-levels button:disabled { opacity: .45; cursor: not-allowed; }
+.race-no { font-style: normal; font-weight: 800; width: 34px; height: 34px; border-radius: 50%; display: grid; place-items: center; flex: none; background: radial-gradient(circle, #d71f2a 0 22%, #f4f4f4 23% 46%, #0b2a6b 47%); color: transparent; position: relative; }
+.race-no::after { content: attr(data-n); }
+.race-levels span { display: flex; flex-direction: column; flex: 1; min-width: 0; } .race-levels small { color: rgba(255,255,255,.6); font-size: .74rem; }
+.race-levels em { font-style: normal; font-size: .82rem; color: #ffd84a; white-space: nowrap; }

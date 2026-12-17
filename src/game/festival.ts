@@ -1,6 +1,7 @@
 import * as THREE from "three";
 import { GeoBuilder, PRIM as P } from "./geo";
 import { glowTexture } from "./lightcone";
+import { glowState } from "./glowState";
 import { mulberry32, TAU } from "./noise";
 import { LAKE, VILLAGE_R, heightAt, inAirfield } from "./terrain";
 
@@ -263,12 +264,12 @@ export function buildFestival(site: FestSite, ctx: Ctx) {
     for (const g of gondolas) g.rotation.z = -wheelGroup.rotation.z;
     bulbMat.color.setScalar(0.62 + 0.5 * n);
     const flick = 0.82 + 0.18 * Math.sin(t * 9.3) * Math.sin(t * 5.1 + 1);
-    haloMat.opacity = Math.min(1, n * 1.3) * flick * 0.85;
+    haloMat.opacity = Math.min(1, n * 1.3) * flick * 0.85 * glowState.k;
     haloMat.size = 6 + Math.sin(t * 7) * 0.4;
     fireMesh.scale.set(1 + Math.sin(t * 13) * 0.12, 1 + Math.sin(t * 11 + 1) * 0.18, 1 + Math.cos(t * 12) * 0.12);
     fireLight.intensity = n * 380 * flick;
     lantMesh.visible = n > 0.12;
-    lantHalo.opacity = Math.min(1, n * 1.4) * 0.7;
+    lantHalo.opacity = Math.min(1, n * 1.4) * 0.7 * glowState.k;
     for (let i = 0; i < N; i++) {
       lp[i * 3 + 1] += ls[i] * dt;
       lp[i * 3] += Math.sin(t * 0.3 + lph[i]) * dt * 2.4 + dt * 1.2;

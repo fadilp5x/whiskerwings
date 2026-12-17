@@ -1,3 +1,4 @@
+import { glowState } from "./glowState";
 import * as THREE from "three";
 import { GeoBuilder, PRIM as P } from "./geo";
 import { Particles } from "./particles";
@@ -132,7 +133,7 @@ export class Pickups {
       r.mat.color.setHex(isNext ? 0xffc83a : 0x7fc4b8);
       r.mat.opacity = isNext ? 0.95 : 0.55;
       r.glow.color.setHex(isNext ? 0xffe08a : 0x9fe6d8);
-      r.glow.opacity = isNext ? 0.22 + 0.1 * Math.sin(t * 4) : 0.07;
+      r.glow.opacity = (isNext ? 0.22 + 0.1 * Math.sin(t * 4) : 0.07) * glowState.k;
       const s1 = tmp.copy(p).sub(r.c).dot(r.n);
       const s0 = new THREE.Vector3().copy(prev).sub(r.c).dot(r.n);
       if (s0 * s1 < 0) {

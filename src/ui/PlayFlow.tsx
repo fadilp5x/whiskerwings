@@ -129,6 +129,25 @@ const MODES: ModeInfo[] = [
   },
 ];
 
+const PIPS: Record<string, [number, number, number]> = { flight: [5, 1, 0], road: [5, 1, 0], patrol: [3, 3, 2], war: [1, 5, 5] };
+const SCENE: Record<string, [string, string, string]> = {
+  flight: ["#5fa9d8", "#3f8f6a", "#ffe58a"],
+  road: ["#d98a3f", "#6c9a4a", "#fff1b0"],
+  patrol: ["#6d58c8", "#46408f", "#ffd1e8"],
+  war: ["#8a1f2a", "#2a1030", "#ffb36b"],
+};
+function Scene({ id }: { id: string }) {
+  const [a, b, sun] = SCENE[id] ?? SCENE.flight;
+  return (
+    <svg className="scene" viewBox="0 0 300 120" preserveAspectRatio="xMidYMid slice" aria-hidden>
+      <circle cx="232" cy="34" r="17" fill={sun} opacity=".9" />
+      <polygon points="0,120 0,78 46,44 84,74 126,36 178,84 214,58 262,86 300,64 300,120" fill={a} opacity=".75" />
+      <polygon points="0,120 0,96 38,70 76,98 120,66 168,102 210,80 256,104 300,86 300,120" fill={b} />
+      <polygon points="0,120 0,108 60,96 130,110 200,98 300,112 300,120" fill="rgba(0,0,0,.28)" />
+    </svg>
+  );
+}
+
 const KEY = "whisker-wings-play-choice";
 
 export function loadChoice(): PlayChoice {
@@ -255,11 +274,21 @@ export function PlayFlow({
                   onMouseEnter={() => setC((s) => (s.activity === m.id ? s : { ...s, activity: m.id }))}
                 >
                   <div className="pf-art" style={{ background: m.art }}>
-                    <span>{m.icon}</span>
+                    <Scene id={m.id} />
+                    <span className="badge">{m.icon}</span>
                     <em className={`pf-tag tone-${m.tone}`}>{m.tag}</em>
                   </div>
                   <div className="pf-info">
                     <b>{m.name}</b>
+                    <div className="pf-pips">
+                      {(["Chill", "Skill", "Danger"] as const).map((l, k) => (
+                        <div key={l} className={"pf-pip " + (k === 2 ? "danger" : "")}>
+                          <span>{l}</span>
+                          {[0, 1, 2, 3, 4].map((n) => <i key={n} className={n < PIPS[m.id][k] ? "on" : ""} />)}
+                        </div>
+                      ))}
+                    </div>
+                    {best[m.id] ? <em className="pf-best">Best: {best[m.id]}</em> : null}
                     <p>{m.blurb}</p>
                     <ul>
                       {m.bullets.map((b) => (

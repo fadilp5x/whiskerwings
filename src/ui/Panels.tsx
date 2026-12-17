@@ -358,6 +358,24 @@ export function SettingsPanel({
             shadows, full resolution
           </p>
         </div>
+        <div>
+          <div className="mb-2 text-sm font-semibold">Glow</div>
+          <div className="grid grid-cols-3 gap-2">
+            {([["off", "Off"], ["soft", "Soft"], ["bloom", "Bloom (beta)"]] as const).map(([g, label]) => (
+              <button
+                key={g}
+                className={`btn !text-center ${(settings.glow ?? "soft") === g ? "!bg-[#ffc91f] !text-[#3a2a00]" : ""}`}
+                onClick={() => set("glow", g)}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+          <p className="mt-1 text-xs text-white/50">
+            Soft: lantern, lamp and ring halos, works everywhere · Bloom (beta): real screen bloom for strong GPUs. If the
+            picture turns white or the land vanishes, switch back to Soft.
+          </p>
+        </div>
         <div className="space-y-2">
           <label className="touch-policy">
             Touch Controls

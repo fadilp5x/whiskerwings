@@ -1,5 +1,5 @@
 import type { VercelRequest, VercelResponse } from "@vercel/node";
-import { cleanId, cleanName, db } from "./_db";
+import { cleanId, cleanName, db } from "./_db.js";
 
 const num = (v: unknown, max: number) => (typeof v === "number" && Number.isFinite(v) ? Math.max(0, Math.min(max, Math.floor(v))) : 0);
 const tag = (v: unknown) => (typeof v === "string" ? v.replace(/[^a-z0-9_-]/gi, "").slice(0, 24) : "");

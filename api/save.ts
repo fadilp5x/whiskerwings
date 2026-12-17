@@ -1,5 +1,5 @@
 import type { VercelRequest, VercelResponse } from "@vercel/node";
-import { cleanId, cleanName, db } from "./_db";
+import { cleanId, cleanName, db } from "./_db.js";
 
 const KINDS = new Set(["profile", "race"]);
 const MAX_BYTES = 60_000;

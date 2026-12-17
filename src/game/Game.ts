@@ -1,7 +1,7 @@
 import * as THREE from "three";
 import { glowState, type GlowMode } from "./glowState";
 import { Post } from "./post";
-import { Race, RACE_LEVELS, fmtTime, type RaceHud } from "./race";
+import { Race, RACE_LEVELS, fmtTime, pullRaceSave, type RaceHud } from "./race";
 import { AudioEngine, STATIONS } from "./audio";
 import { Roadster, STAMPS } from "./car";
 import { SkyPatrol } from "./patrol";
@@ -431,6 +431,9 @@ export class Game {
         if (this.realmId === "island") this.war.syncVillage();
         this.cb.onProfile?.();
       }
+    });
+    void pullRaceSave().then((sv) => {
+      if (!this.disposed) this.race.save = sv;
     });
     progress(0.95, "Drawing the map…");
     await new Promise((r) => setTimeout(r, 0));

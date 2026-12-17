@@ -1,6 +1,7 @@
 import * as THREE from "three";
 import { groundAt } from "./terrain";
 import { glowState } from "./glowState";
+import { playerId } from "./catalog";
 
 /**
  * Air Race career: gate courses over the island, RAF-flavoured briefings, bronze/silver/gold medals.
@@ -99,11 +100,41 @@ export function loadRaceSave(): RaceSave {
     return { best: {}, medal: {} };
   }
 }
+const REMOTE = import.meta.env.VITE_WAR_API === "1";
+let pushTimer: ReturnType<typeof setTimeout> | undefined;
 function storeRaceSave(s: RaceSave) {
   try {
     localStorage.setItem(SAVE_KEY, JSON.stringify(s));
   } catch {
     /* ignore */
+  }
+  if (!REMOTE) return;
+  clearTimeout(pushTimer);
+  pushTimer = setTimeout(() => {
+    void fetch("/api/save", {
+      method: "PUT",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ playerId: playerId(), kind: "race", data: s }),
+    }).catch(() => undefined);
+  }, 1200);
+}
+
+/** Merge the cloud copy into the local one: lowest time and best medal per level win. Offline play keeps working. */
+export async function pullRaceSave(): Promise<RaceSave> {
+  const local = loadRaceSave();
+  if (!REMOTE) return local;
+  try {
+    const r = await fetch(`/api/save?playerId=${encodeURIComponent(playerId())}&kind=race`, { cache: "no-store" });
+    if (!r.ok) return local;
+    const remote = ((await r.json()) as { data?: Partial<RaceSave> | null }).data;
+    if (!remote) return local;
+    const out: RaceSave = { best: { ...local.best }, medal: { ...local.medal } };
+    for (const [k, v] of Object.entries(remote.best ?? {})) if (typeof v === "number" && (out.best[k] === undefined || v < out.best[k])) out.best[k] = v;
+    for (const [k, v] of Object.entries(remote.medal ?? {})) if (typeof v === "number" && v > (out.medal[k] ?? 0)) out.medal[k] = Math.min(3, v) as Medal;
+    storeRaceSave(out);
+    return out;
+  } catch {
+    return local;
   }
 }
 export const raceUnlocked = (i: number, s: RaceSave) => i === 0 || (s.medal[RACE_LEVELS[i - 1].id] ?? 0) >= 1;

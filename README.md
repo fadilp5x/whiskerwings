@@ -1,14 +1,24 @@
 # Whisker Wings
 
-**[Play in your browser](https://whiskwings.vercel.app/) · [Watch the 60-second trailer](https://drive.google.com/file/d/1nVQmltekIivyGgTq2e83P0z37yIn5s_W/view?usp=drivesdk) · [Browse the gameplay clips](https://drive.google.com/drive/folders/1iDJfqh_zVnWoEAhBqJJDxLlUFSlDWp37)**
+![Milo flies his yellow propeller plane over a village beneath the northern lights.](media/whisker-wings-cover.jpg)
 
-[![Watch The Five O’Clock Flight. Milo flies his yellow plane above the village beneath the northern lights.](media/trailer.jpg)](https://drive.google.com/file/d/1nVQmltekIivyGgTq2e83P0z37yIn5s_W/view?usp=drivesdk)
+<p align="center">
+  <a href="https://whiskwings.vercel.app/"><img src="media/play.png" width="181" alt="Play now"></a>
+  <a href="https://drive.google.com/file/d/1nVQmltekIivyGgTq2e83P0z37yIn5s_W/view"><img src="media/trailer-button.png" width="181" alt="Watch the official trailer"></a>
+  <a href="https://drive.google.com/drive/folders/1iDJfqh_zVnWoEAhBqJJDxLlUFSlDWp37"><img src="media/clips.png" width="181" alt="Browse the gameplay clips"></a>
+</p>
 
-*At five, the whole village clocks out. Milo clocks in.*
+Pilot a yellow propeller plane as Milo, a charcoal-grey cat. Skim the lake, follow the coast to the lighthouse, and watch the northern lights come out over Sunny Whisker Village. Play in your browser with a keyboard, touchscreen, or gamepad.
 
 I built Whisker Wings after a game-making class in my computer science program at the University of the People. I wanted a place to take a break during a long coding session. A few minutes, one song, and a little yellow plane felt about right.
 
 — [Fadil · @fadilp5x](https://github.com/fadilp5x)
+
+## The Five O’Clock Flight
+
+[![Animated gameplay preview beneath the northern lights. Click to watch the full 60-second trailer.](media/flight-preview.webp)](https://drive.google.com/file/d/1nVQmltekIivyGgTq2e83P0z37yIn5s_W/view)
+
+The 60-second trailer was filmed in-game, with Hannah’s narration and “On My Way” on the soundtrack.
 
 ## Your first flight
 
@@ -22,7 +32,10 @@ Starting on the runway? Hold **Shift** to build speed, then gently pull back wit
 | **Road Trip** | Land on dry ground and press **E** for Milo’s red roadster. Slow below 36 km/h at the signs for Village Plaza, Windmill Farm, and Lake Dock to collect all three stamps. |
 | **Sky Patrol** | Take on three one-minute waves of clockwork aircraft and tanks. Each new wave restores one shield, up to three. Switch to Free Flight whenever you want a quiet sky again. |
 
-The game saves road stamps, achievements, and your best patrol score in your browser.
+| **Air Race** | Fly five RAF-inspired sorties from First Sortie to Round the Island. Earn a bronze medal or better to unlock the next course. |
+| **Black Dog War** | Try an optional arcade action mode across five realms, with village defenses and a hangar for plane upgrades. |
+
+Your browser saves road stamps, achievements, patrol scores, and Air Race medals and best times.
 
 ## Controls
 
@@ -49,16 +62,15 @@ The game saves road stamps, achievements, and your best patrol score in your bro
 
 ## Play flow
 
-**Play Now → choose a mode → choose options → launch.** Four modes: Free Flight, Road Trip, Sky Patrol (all peaceful or light) and **Black Dog War** (opt-in action). Each mode shows its goal and controls before you fly.
+**Play Now → choose a mode → choose options → launch.** Each mode shows its goal and controls before you fly.
 
 ## Black Dog War (opt-in action mode)
 
-Black Dog raiders attack Sunny Whisker Village at random; you defend it, bomb their estates and shoot down the ALPHA DOG. Five realms, a Hangar for plane upgrades, a Village Builder for defences, and a local leaderboard.
+Defend Sunny Whisker Village against waves of Black Dog raiders. Use the Hangar to upgrade Milo’s plane and the Village Builder to set up defenses.
 
 - **Radar scope** (bottom-left): enemies (red), estates (yellow), missiles, crates; spoken-style callouts such as "3 hostiles inbound — north-east, 1.4 km" with a ping.
 - **Bomb-drop camera**: dropping a bomb from height cuts to a slow-motion chase of the bomb and a swing round the blast. Toggle in Settings.
 - **Water reflections**: a real mirrored-camera pass makes the sea and lake reflect the village, fire and your plane (off on Low quality and on phones unless Quality is High).
-- Free Flight, Road Trip and Sky Patrol stay peaceful; the original "no enemies" mood is unchanged outside this mode.
 - Cloud save and online leaderboard are optional: build with `VITE_WAR_API=1` if you provide `/api/save` and `/api/scores`. Everything works offline from localStorage.
 
 ## Whisker FM
@@ -95,7 +107,3 @@ For multi-touch browser tests, install Python Playwright and Chromium, start the
 The island is built with Three.js, React, TypeScript, and Vite. Start with [Game.ts](src/game/Game.ts) for the simulation loop, [flight.ts](src/game/flight.ts) for aerodynamics, and [world.ts](src/game/world.ts) for the sky, sea, and village. The [React interface](src/ui/) contains the flight chart, touch controls, and radio.
 
 [Design notes and prompts](GAME_MASTER_PROMPT.md) · [Test results](QA.md) · [Fredoka font license](src/assets/Fredoka-OFL.txt)
-
-## The Five O’Clock Flight
-
-The trailer follows Milo from the evening coast to the lights of Sunny Whisker Village. It features in-game camera work, Hannah’s narration, and “On My Way”. The [Google Drive folder](https://drive.google.com/drive/folders/1iDJfqh_zVnWoEAhBqJJDxLlUFSlDWp37) contains the finished film and individual shots for editing.

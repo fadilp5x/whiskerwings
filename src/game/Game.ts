@@ -331,7 +331,7 @@ export class Game {
         powerPreference: "high-performance",
       });
     this.renderer.shadowMap.enabled = true;
-    this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    this.renderer.shadowMap.type = THREE.PCFShadowMap; // PCFSoft was removed from three; PCF already uses a 5-tap Vogel disk + per-pixel rotation
     this.renderer.toneMapping = THREE.NeutralToneMapping;
     this.renderer.toneMappingExposure = 1.0;
     this.scene.add(this.particles.points);
@@ -676,6 +676,7 @@ export class Game {
     this.renderer.setPixelRatio(touchDetected() ? Math.min(pr, 1.5) : pr);
     this.post.configure(s.quality, touchDetected());
     setDetailQuality(s.quality, touchDetected());
+    this.world.contact.setEnabled(s.quality !== "low");
     this.post.setGlow(s.glow ?? "soft");
     glowState.k = (s.glow ?? "soft") === "off" ? 0 : s.glow === "bloom" ? 0.55 : 1;
     this.world.grass?.setEnabled(s.quality !== "low");
@@ -688,6 +689,8 @@ export class Game {
       this.world.sun.shadow.map?.dispose();
       this.world.sun.shadow.map = null;
     }
+    // keep the penumbra roughly the same width in the world whatever the map size (radius is in texels)
+    this.world.sun.shadow.radius = size >= 4096 ? 4 : size <= 1024 ? 1.6 : 2.5;
     // planar water reflection: off on low and on phones unless quality is high
     const reflOn = s.quality !== "low" && (!touchDetected() || s.quality === "high");
     this.world.setReflection(reflOn, s.quality === "high" ? 0.55 : 0.38, s.quality === "high" || touchDetected() ? 0 : 1);
@@ -1111,6 +1114,8 @@ export class Game {
       this.renderer.toneMappingExposure = 0.95 + 0.1 * (1 - w.nightF);
       this.post.setMood(w.nightF, golden, Math.min(1, Math.max(0, (1 - this.atmos.visibility) * 1.3)));
       updateDetail(this.t, Math.max(0, 1 - w.nightF * 1.1) * Math.min(1, 0.35 + e * 2.2), Math.min(1, Math.max(0, (1 - this.atmos.visibility) * 1.3)));
+      // overcast / storm light is diffuse: shadows fade out instead of staying razor sharp under a grey sky
+      this.world.sun.shadow.intensity = 1 - 0.55 * Math.min(1, Math.max(0, (1 - this.atmos.visibility) * 1.3));
     }
     this.post.render(dt);
     if (this.shotReq) this.takeShot();

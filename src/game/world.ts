@@ -10,6 +10,7 @@ import { setConeOpacity, softCone } from "./lightcone";
 import { buildWaterfall, findFallSite, type FallSite } from "./waterfall";
 import { createPlaneModel } from "./planeModel";
 import { makeWorldMaterial, makeFoliageMaterial } from "./detail";
+import { ContactShadows } from "./contact";
 import { TAU, clamp, fbm, hash2, lerp, mulberry32, pick, smoothstep, vnoise } from "./noise";
 import {
   FLAT_H, LIGHTHOUSE_ISLE, LUCKY_CAT, PALM_ISLE, PASTURE, PLAZA_R, RING_R, ROADS, RUNWAY,
@@ -98,6 +99,7 @@ export class World {
   /** plain material for parts that move (world-space noise would swim on them) */
   private vcMatPlain = new THREE.MeshLambertMaterial({ vertexColors: true });
   private foliageMat = makeFoliageMaterial();
+  readonly contact = new ContactShadows();
   private stat = new Chunked(500, 0.05);
   private glow = new Chunked(500, 0);
   private trees = new Chunked(400, 0.08);
@@ -180,6 +182,7 @@ export class World {
     this.stat.buildInto(this.group, this.vcMat, true);
     this.glow.buildInto(this.group, this.windowMat, false);
     this.trees.buildInto(this.group, this.foliageMat, true);
+    this.contact.build(this.group);
     this.grass = new Grass(this.group, (x, z) => this.nearRoad(x, z, 7) || (!!this.festSite && Math.hypot(x - this.festSite.x, z - this.festSite.z) < 60));
     this.setTimeOfDay(this.tod);
   }
@@ -220,6 +223,17 @@ export class World {
         this.terrainColor(hs[k], vn[k * 3 + 1], x, z, c, c2);
         const jit = 0.97 + hash2(x * 0.23, z * 0.31) * 0.06;
         vc[k * 3] = c.r * jit; vc[k * 3 + 1] = c.g * jit; vc[k * 3 + 2] = c.b * jit;
+      }
+    // cavity AO: ground that sits lower than its surroundings (gullies, rock folds, valley floors) is darkened a touch,
+    // ridges stay clean. Baked into the vertex colours = free at runtime, identical on every quality tier.
+    for (let j = 3; j <= SEG - 3; j++)
+      for (let i = 3; i <= SEG - 3; i++) {
+        const k = j * W + i;
+        if (hs[k] < 2.4) continue;
+        const ring = (hs[k - 3] + hs[k + 3] + hs[k - 3 * W] + hs[k + 3 * W]) * 0.25;
+        const lap = ring - hs[k];
+        const ao = 1 - clamp(lap * 0.03, 0, 0.2) + clamp(-lap * 0.006, 0, 0.04);
+        vc[k * 3] *= ao; vc[k * 3 + 1] *= ao; vc[k * 3 + 2] *= ao;
       }
     let o = 0;
     const put = (i0: number, j0: number, i1: number, j1: number, i2: number, j2: number) => {
@@ -543,11 +557,19 @@ export class World {
     b.pop();
   }
 
+  /** record a contact-AO decal unless the ground is too steep for a flat quad */
+  private contactAt(x: number, z: number, y: number, r: number, rz = r, rot = 0) {
+    const sl = Math.abs(groundAt(x + 3, z) - groundAt(x - 3, z)) / 6 + Math.abs(groundAt(x, z + 3) - groundAt(x, z - 3)) / 6;
+    if (sl > 0.3) return;
+    this.contact.add(x, y + sl * r * 0.5, z, r, rz, rot);
+  }
+
   private tree(x: number, z: number, s: number, kind: "round" | "pine" | "palm", collide = true) {
     if (this.festSite && Math.hypot(x - this.festSite.x, z - this.festSite.z) < 56) return;
     const b = this.trees.at(x, z);
     const y = groundAt(x, z);
     const rng = this.rng;
+    this.contactAt(x, z, y, (kind === "pine" ? 2.7 : kind === "palm" ? 1.6 : 2.3) * s);
     if (kind === "pine") {
       b.cyl(0.5 * s, 3 * s, 0x7a5232, x, y, z, 6);
       const c = rng() < 0.5 ? 0x2f7d4a : 0x3b8f52;
@@ -610,6 +632,7 @@ export class World {
     if (style === 1) { W = 8; D = 8; H = 9; RH = 4; }
     if (style === 2) { W = 14; D = 8; H = 5; RH = 3.8; }
     if (style === 3) { W = 8; D = 8; H = 7; RH = 6.5; }
+    this.contactAt(x, z, FLAT_H, W * 0.5 + 2.4, D * 0.5 + 2.4, ry);
     b.push(x, FLAT_H, z, ry); g.push(x, FLAT_H, z, ry);
     b.box(W, H, D, wall, 0, 0, 0);
     b.box(W + 0.3, 0.5, D + 0.3, 0xcfc6b4, 0, 0, 0);
@@ -1193,6 +1216,7 @@ export class World {
       if (m.geometry) m.geometry.dispose();
     });
     this.vcMat.dispose();
+    this.contact.dispose();
     this.vcMatPlain.dispose();
     this.foliageMat.dispose();
     this.windowMat.dispose();

@@ -333,6 +333,12 @@ export class Game {
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = THREE.PCFShadowMap; // PCFSoft was removed from three; PCF already uses a 5-tap Vogel disk + per-pixel rotation
     this.renderer.toneMapping = THREE.NeutralToneMapping;
+    // ?tone=aces|agx|neutral lets us compare operators on a real GPU without a rebuild
+    {
+      const tm = new URLSearchParams(location.search).get("tone");
+      if (tm === "aces") this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
+      else if (tm === "agx") this.renderer.toneMapping = THREE.AgXToneMapping;
+    }
     this.renderer.toneMappingExposure = 1.0;
     this.scene.add(this.particles.points);
     this.world = new World(this.scene, this.particles);
@@ -1112,7 +1118,10 @@ export class Game {
       const w = this.world;
       const e = w.elevation;
       const golden = Math.max(0, 1 - Math.abs(e - 0.12) / 0.2);
-      this.renderer.toneMappingExposure = 0.95 + 0.1 * (1 - w.nightF);
+      // exposure: bright day stays crisp, golden hour a touch richer, night lifted slightly so shadows keep detail,
+      // storms a touch darker for mood (Neutral tone mapping keeps the palette; this only moves the whole curve)
+      this.renderer.toneMappingExposure = 1.02 + 0.03 * (1 - w.nightF) + 0.04 * golden - 0.05 * Math.min(1, Math.max(0, (1 - this.atmos.visibility) * 1.3));
+      this.post.setSpeed(this.mode === "play" && !this.paused && this.activity !== "road" ? clamp((this.flight.speed - 36) / 22, 0, 1) : 0);
       this.post.setMood(w.nightF, golden, Math.min(1, Math.max(0, (1 - this.atmos.visibility) * 1.3)));
       updateDetail(this.t, Math.max(0, 1 - w.nightF * 1.1) * Math.min(1, 0.35 + e * 2.2), Math.min(1, Math.max(0, (1 - this.atmos.visibility) * 1.3)));
       // overcast / storm light is diffuse: shadows fade out instead of staying razor sharp under a grey sky

@@ -23,6 +23,7 @@ import { FX } from "./fx";
 import { Atmosphere } from "./atmosphere";
 import { War, type WarHud, type WarInput } from "./war";
 import { Realm } from "./realms";
+import { setDetailQuality, updateDetail } from "./detail";
 import { makePlaneKit, type PlaneKit } from "./models";
 import {
   REALMS, TIMES, WEATHERS, loadLocalProfile, planeStats, pullProfile, saveProfile, DEFENSES, ROCKETS, PLANE_UPGRADES,
@@ -674,6 +675,7 @@ export class Game {
           : Math.min(window.devicePixelRatio, 2);
     this.renderer.setPixelRatio(touchDetected() ? Math.min(pr, 1.5) : pr);
     this.post.configure(s.quality, touchDetected());
+    setDetailQuality(s.quality, touchDetected());
     this.post.setGlow(s.glow ?? "soft");
     glowState.k = (s.glow ?? "soft") === "off" ? 0 : s.glow === "bloom" ? 0.55 : 1;
     this.world.grass?.setEnabled(s.quality !== "low");
@@ -1108,6 +1110,7 @@ export class Game {
       const golden = Math.max(0, 1 - Math.abs(e - 0.12) / 0.2);
       this.renderer.toneMappingExposure = 0.95 + 0.1 * (1 - w.nightF);
       this.post.setMood(w.nightF, golden, Math.min(1, Math.max(0, (1 - this.atmos.visibility) * 1.3)));
+      updateDetail(this.t, Math.max(0, 1 - w.nightF * 1.1) * Math.min(1, 0.35 + e * 2.2), Math.min(1, Math.max(0, (1 - this.atmos.visibility) * 1.3)));
     }
     this.post.render(dt);
     if (this.shotReq) this.takeShot();

@@ -9,6 +9,7 @@ import { buildFestival, findFestSite, type FestSite } from "./festival";
 import { setConeOpacity, softCone } from "./lightcone";
 import { buildWaterfall, findFallSite, type FallSite } from "./waterfall";
 import { createPlaneModel } from "./planeModel";
+import { makeWorldMaterial, makeFoliageMaterial } from "./detail";
 import { TAU, clamp, fbm, hash2, lerp, mulberry32, pick, smoothstep, vnoise } from "./noise";
 import {
   FLAT_H, LIGHTHOUSE_ISLE, LUCKY_CAT, PALM_ISLE, PASTURE, PLAZA_R, RING_R, ROADS, RUNWAY,
@@ -93,7 +94,10 @@ export class World {
   hemi: THREE.HemisphereLight;
   windowMat: THREE.MeshLambertMaterial;
   wind = new THREE.Vector2(3.5, 1.2);
-  private vcMat = new THREE.MeshLambertMaterial({ vertexColors: true });
+  private vcMat = makeWorldMaterial();
+  /** plain material for parts that move (world-space noise would swim on them) */
+  private vcMatPlain = new THREE.MeshLambertMaterial({ vertexColors: true });
+  private foliageMat = makeFoliageMaterial();
   private stat = new Chunked(500, 0.05);
   private glow = new Chunked(500, 0);
   private trees = new Chunked(400, 0.08);
@@ -167,7 +171,7 @@ export class World {
     this.buildLandmarks();
     this.buildFarm();
     buildScenery({ material: this.vcMat, group: this.group, anim: this.anim, night: () => this.nightF, addCollider: (x, z, r, top) => this.hash.add({ x, z, r, top, soft: false }) });
-    if (this.festSite) buildFestival(this.festSite, { group: this.group, anim: this.anim, night: () => this.nightF, vcMat: this.vcMat, addCollider: (x, z, r, top) => this.hash.add({ x, z, r, top, soft: false }), dispose: this.ownDisposables });
+    if (this.festSite) buildFestival(this.festSite, { group: this.group, anim: this.anim, night: () => this.nightF, vcMat: this.vcMatPlain, addCollider: (x, z, r, top) => this.hash.add({ x, z, r, top, soft: false }), dispose: this.ownDisposables });
     this.fallSite = buildWaterfall({ group: this.group, anim: this.anim, night: () => this.nightF, tree: (x, z, s, k) => this.tree(x, z, s, k), blocked: (x, z) => this.nearRoad(x, z, 10), dispose: this.ownDisposables }, preFall);
     progress(0.92, "Polishing the pixels…");
     await tick();
@@ -175,7 +179,7 @@ export class World {
     if (roadMesh) { roadMesh.receiveShadow = true; this.group.add(roadMesh); }
     this.stat.buildInto(this.group, this.vcMat, true);
     this.glow.buildInto(this.group, this.windowMat, false);
-    this.trees.buildInto(this.group, this.vcMat, true);
+    this.trees.buildInto(this.group, this.foliageMat, true);
     this.grass = new Grass(this.group, (x, z) => this.nearRoad(x, z, 7) || (!!this.festSite && Math.hypot(x - this.festSite.x, z - this.festSite.z) < 60));
     this.setTimeOfDay(this.tod);
   }
@@ -879,7 +883,7 @@ export class World {
       const sb = new GeoBuilder();
       sb.add(P.cone8, 0xff7a1a, 1.8, 0, 0, { rz: -Math.PI / 2, sx: 1.5, sy: 3.6, sz: 1.5 });
       sb.add(P.cyl8, 0xffffff, 1.2, 0, 0, { rz: Math.PI / 2, sx: 1.1, sy: 0.5, sz: 1.1 });
-      const m = sb.build(this.vcMat, false)!;
+      const m = sb.build(this.vcMatPlain, false)!;
       pivotG.add(m);
       this.group.add(pivotG);
       this.anim.push((_dt, t) => {
@@ -1001,7 +1005,7 @@ export class World {
       pb.cyl(1.4, 6, W, 0, 0, 0, 8);
       pb.ico(2.0, W, 0, 6.4, 0, 1);
       pb.ico(0.7, 0xf29bb0, 0, 6.4, 1.6, 0);
-      pivotArm.add(pb.build(this.vcMat, true)!);
+      pivotArm.add(pb.build(this.vcMatPlain, true)!);
       pw.add(pivotArm);
       this.group.add(pw);
       this.anim.push((_dt, t) => { pivotArm.rotation.z = -0.25 + Math.sin(t * 2.6) * 0.35; });
@@ -1066,7 +1070,7 @@ export class World {
         bb.boxC(0.6, 18, 0.4, 0x7a4a2b, 0, 0, 0, { rz: a });
         bb.boxC(3.4, 14, 0.15, 0xffffff, Math.cos(a) * 0 + Math.cos(a + Math.PI / 2) * -2.3 * -1, 0, 0.1, { rz: a });
       }
-      hub.add(bb.build(this.vcMat, true)!);
+      hub.add(bb.build(this.vcMatPlain, true)!);
       this.group.add(hub);
       this.anim.push((dt) => { hub.rotation.z += dt * 0.6; });
     }
@@ -1189,6 +1193,8 @@ export class World {
       if (m.geometry) m.geometry.dispose();
     });
     this.vcMat.dispose();
+    this.vcMatPlain.dispose();
+    this.foliageMat.dispose();
     this.windowMat.dispose();
     this.scene.remove(this.group, this.hemi, this.sun, this.sun.target);
   }

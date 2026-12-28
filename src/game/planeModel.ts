@@ -3,6 +3,7 @@ import { glowState } from "./glowState";
 import { glowTexture, setConeOpacity, softCone } from "./lightcone";
 import { GeoBuilder, PRIM as P } from "./geo";
 import { clamp, damp } from "./noise";
+import { patchDetail } from "./detail";
 
 // Plane-local axes: forward = -Z, up = +Y, right = +X.
 export const GEAR = {
@@ -25,6 +26,14 @@ const BELLY = 0x8d939e;
 const LEATHER = 0x8b5a2b;
 
 const mat = new THREE.MeshLambertMaterial({ vertexColors: true });
+// airframe: painted metal. Standard material so the sun gets a real (rough) specular lobe, with noise-varied
+// roughness + a fine orange-peel bump in object space so the paint is not one flat value. The cat keeps Lambert fur.
+const airMat = patchDetail(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.52, metalness: 0.12 }), {
+  local: true,
+  rough: 0.16,
+  amount: 0.5,
+  bump: 0.35,
+});
 const tailGeo = new THREE.CylinderGeometry(0.12, 0.8, 1, 8);
 
 export interface PlaneVisual {
@@ -51,8 +60,8 @@ export interface PlaneModel {
   dispose(): void;
 }
 
-function mesh(b: GeoBuilder, shadow = true) {
-  const m = b.build(mat, shadow)!;
+function mesh(b: GeoBuilder, shadow = true, material: THREE.Material = mat) {
+  const m = b.build(material, shadow)!;
   m.castShadow = shadow;
   return m;
 }
@@ -115,11 +124,11 @@ export function createPlaneModel(opts: { body?: number; accent?: number; cat?: b
   B.boxC(0.4, 0.12, 1.2, acc, 1.95, 0.35, 4.4);
   // tail wheel strut
   B.boxC(0.1, 1.35, 0.1, DARK, 0, -0.75, 4.95, { rx: -0.12 });
-  const bodyMesh = mesh(B);
+  const bodyMesh = mesh(B, true, airMat);
   root.add(bodyMesh);
 
   // windscreen
-  const glassMat = new THREE.MeshLambertMaterial({ color: 0xaadcff, transparent: true, opacity: 0.38 });
+  const glassMat = new THREE.MeshStandardMaterial({ color: 0xaadcff, transparent: true, opacity: 0.38, roughness: 0.06, metalness: 0.0 });
   const glass = new THREE.Mesh(P.box, glassMat);
   glass.scale.set(1.15, 0.5, 0.05);
   glass.position.set(0, 1.18, 0.3);
@@ -132,7 +141,7 @@ export function createPlaneModel(opts: { body?: number; accent?: number; cat?: b
     const p = pivot(px, py, pz);
     const sb = new GeoBuilder();
     sb.boxC(w, 0.09, d, color, 0, 0, d / 2);
-    p.add(mesh(sb));
+    p.add(mesh(sb, true, airMat));
     root.add(p);
     return p;
   };
@@ -142,7 +151,7 @@ export function createPlaneModel(opts: { body?: number; accent?: number; cat?: b
   const rudB = new GeoBuilder();
   rudB.boxC(0.1, 1.35, 0.7, acc, 0, 0, 0.35);
   const rudder = pivot(0, 1.05, 5.15);
-  rudder.add(mesh(rudB));
+  rudder.add(mesh(rudB, true, airMat));
   root.add(rudder);
 
   // wheels
@@ -152,7 +161,7 @@ export function createPlaneModel(opts: { body?: number; accent?: number; cat?: b
     wb.add(P.cyl12, 0x25262b, 0, 0, 0, { rz: rx90, sx: r * 2, sy: w, sz: r * 2 });
     wb.add(P.cyl8, CREAM, 0, 0, 0, { rz: rx90, sx: r * 1.0, sy: w + 0.06, sz: r * 1.0 });
     const g = pivot(x, y, z);
-    g.add(mesh(wb));
+    g.add(mesh(wb, true, airMat));
     root.add(g);
     wheels.push(g);
   };
@@ -167,7 +176,7 @@ export function createPlaneModel(opts: { body?: number; accent?: number; cat?: b
   pb.boxC(0.28, 2.7, 0.07, WOOD, 0, 0, 0.05);
   pb.boxC(0.3, 0.4, 0.08, body, 0, 1.15, 0.05);
   pb.boxC(0.3, 0.4, 0.08, body, 0, -1.15, 0.05);
-  prop.add(mesh(pb));
+  prop.add(mesh(pb, true, airMat));
   const blurMat = new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.1, depthWrite: false, side: THREE.DoubleSide });
   const blur = new THREE.Mesh(new THREE.CircleGeometry(1.4, 20), blurMat);
   blur.position.z = 0.03;
@@ -274,7 +283,7 @@ export function createPlaneModel(opts: { body?: number; accent?: number; cat?: b
   scarfGeo.setAttribute("position", new THREE.BufferAttribute(sVerts, 3));
   scarfGeo.setAttribute("color", new THREE.BufferAttribute(sCols, 3));
   scarfGeo.setIndex(sIdx);
-  const scarfMat = new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide });
+  const scarfMat = patchDetail(new THREE.MeshLambertMaterial({ vertexColors: true, side: THREE.DoubleSide }), { local: true, sss: true, sssAll: true, amount: 0.3, bump: 0 });
   const scarfMesh = new THREE.Mesh(scarfGeo, scarfMat);
   scarfMesh.frustumCulled = false;
   scarfMesh.castShadow = false;

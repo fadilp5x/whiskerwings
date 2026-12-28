@@ -25,6 +25,9 @@ export const detailU = {
   uSss: { value: 0 },
 };
 
+/** sea shader: storm roughens and blurs the planar reflection */
+export const seaU = { uStorm: { value: 0 } };
+
 let tier: DetailQuality = "medium";
 let daylight = 1;
 let storm = 0;
@@ -48,6 +51,7 @@ function refreshCaustics() {
 /** daylight 0..1 (sun height), storm 0..1 (overcast/rain/thunder) */
 export function updateDetail(time: number, dayLight: number, stormK: number) {
   detailU.uDTime.value = time;
+  seaU.uStorm.value = stormK;
   if (Math.abs(dayLight - daylight) > 0.01 || Math.abs(stormK - storm) > 0.01) {
     daylight = dayLight;
     storm = stormK;

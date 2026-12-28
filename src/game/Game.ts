@@ -677,6 +677,7 @@ export class Game {
     this.post.configure(s.quality, touchDetected());
     setDetailQuality(s.quality, touchDetected());
     this.world.contact.setEnabled(s.quality !== "low");
+    this.world.shafts?.setTier(s.quality === "low" ? 0 : s.quality === "medium" ? 0.7 : 1);
     this.post.setGlow(s.glow ?? "soft");
     glowState.k = (s.glow ?? "soft") === "off" ? 0 : s.glow === "bloom" ? 0.55 : 1;
     this.world.grass?.setEnabled(s.quality !== "low");
@@ -1116,6 +1117,7 @@ export class Game {
       updateDetail(this.t, Math.max(0, 1 - w.nightF * 1.1) * Math.min(1, 0.35 + e * 2.2), Math.min(1, Math.max(0, (1 - this.atmos.visibility) * 1.3)));
       // overcast / storm light is diffuse: shadows fade out instead of staying razor sharp under a grey sky
       this.world.sun.shadow.intensity = 1 - 0.55 * Math.min(1, Math.max(0, (1 - this.atmos.visibility) * 1.3));
+      this.world.storm = Math.min(1, Math.max(0, (1 - this.atmos.visibility) * 1.3));
     }
     this.post.render(dt);
     if (this.shotReq) this.takeShot();

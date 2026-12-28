@@ -9,7 +9,8 @@ import { buildFestival, findFestSite, type FestSite } from "./festival";
 import { setConeOpacity, softCone } from "./lightcone";
 import { buildWaterfall, findFallSite, type FallSite } from "./waterfall";
 import { createPlaneModel } from "./planeModel";
-import { makeWorldMaterial, makeFoliageMaterial } from "./detail";
+import { makeWorldMaterial, makeFoliageMaterial, seaU } from "./detail";
+import { SunShafts } from "./shafts";
 import { ContactShadows } from "./contact";
 import { TAU, clamp, fbm, hash2, lerp, mulberry32, pick, smoothstep, vnoise } from "./noise";
 import {
@@ -100,6 +101,9 @@ export class World {
   private vcMatPlain = new THREE.MeshLambertMaterial({ vertexColors: true });
   private foliageMat = makeFoliageMaterial();
   readonly contact = new ContactShadows();
+  shafts!: SunShafts;
+  /** 0..1 overcast/storm amount, written by Game each frame */
+  storm = 0;
   private stat = new Chunked(500, 0.05);
   private glow = new Chunked(500, 0);
   private trees = new Chunked(400, 0.08);
@@ -305,10 +309,11 @@ export class World {
       shader.uniforms.reflectTex = this.reflU.reflectTex;
       shader.uniforms.reflectMat = this.reflU.reflectMat;
       shader.uniforms.reflectK = this.reflU.reflectK;
+      shader.uniforms.seaStorm = seaU.uStorm;
       shader.vertexShader = "varying vec3 waterWorld; varying vec4 reflUv; uniform mat4 reflectMat;\n" + shader.vertexShader.replace(
         "#include <worldpos_vertex>", "#include <worldpos_vertex>\nwaterWorld=(modelMatrix*vec4(transformed,1.0)).xyz; reflUv=reflectMat*vec4(waterWorld,1.0);"
       );
-      shader.fragmentShader = "varying vec3 waterWorld; varying vec4 reflUv; uniform vec3 skyTop, skyRim, sunDirection; uniform sampler2D reflectTex; uniform float reflectK; uniform sampler2D shoreTex; uniform float shoreTime;\n" +
+      shader.fragmentShader = "varying vec3 waterWorld; varying vec4 reflUv; uniform vec3 skyTop, skyRim, sunDirection; uniform sampler2D reflectTex; uniform float reflectK; uniform float seaStorm; uniform sampler2D shoreTex; uniform float shoreTime;\n" +
         shader.fragmentShader.replace("#include <opaque_fragment>", `
           vec3 viewRay = normalize(waterWorld-cameraPosition);
           vec3 faceNormal = normalize(cross(dFdx(waterWorld),dFdy(waterWorld)));
@@ -319,10 +324,17 @@ export class World {
           reflection += vec3(.52,.70,1.0)*pow(max(dot(ray,-sunDirection),0.0),190.0)*smoothstep(.02,.12,-sunDirection.y);
           if (reflectK > 0.5) {
             // real scene reflection, wobbled by the facet normal so the low-poly swell breaks it up
-            vec2 wob = faceNormal.xz * 0.055 * reflUv.w;
-            vec3 mirror = texture2DProj(reflectTex, vec4(reflUv.xy + wob, reflUv.zw)).rgb;
-            float fade = 1.0 - smoothstep(900.0, 2600.0, length(waterWorld.xz - cameraPosition.xz));
-            reflection = mix(reflection, mirror, 0.92 * fade);
+            float camD = length(waterWorld.xz - cameraPosition.xz);
+            vec2 wob = faceNormal.xz * (0.055 + seaStorm * 0.11) * reflUv.w;
+            vec2 ruv = reflUv.xy + wob;
+            // distance + storm blur: the mirror softens far away and when the sea is rough (3 taps, no extra pass)
+            float bl = (smoothstep(150.0, 1100.0, camD) * 0.012 + seaStorm * 0.014) * reflUv.w;
+            vec3 mirror = texture2DProj(reflectTex, vec4(ruv, reflUv.zw)).rgb;
+            if (bl > 0.0006) {
+              mirror = mirror * 0.5 + 0.25 * (texture2DProj(reflectTex, vec4(ruv + vec2(bl, bl * 0.6), reflUv.zw)).rgb + texture2DProj(reflectTex, vec4(ruv - vec2(bl, bl * 0.6), reflUv.zw)).rgb);
+            }
+            float fade = 1.0 - smoothstep(900.0, 2600.0, camD);
+            reflection = mix(reflection, mirror, 0.92 * fade * (1.0 - seaStorm * 0.45));
             outgoingLight = mix(outgoingLight,reflection,.16+.62*fresnel);
           } else {
             outgoingLight = mix(outgoingLight,reflection,.08+.43*fresnel);
@@ -391,6 +403,7 @@ export class World {
     this.sunMesh.add(halo, halo2);
     this.moonMesh = new THREE.Mesh(new THREE.SphereGeometry(65, 12, 10), new THREE.MeshBasicMaterial({ color: 0xe6edff, fog: false }));
     this.sky.add(this.sunMesh, this.moonMesh);
+    this.shafts = new SunShafts(this.sky);
     const sp = new Float32Array(900 * 3);
     for (let i = 0; i < 900; i++) {
       const th = Math.random() * TAU, ph = Math.acos(Math.random() * 0.98 + 0.02);
@@ -1105,6 +1118,7 @@ export class World {
     else this.setTimeOfDay(this.tod);
     this.sky.position.copy(cam);this.aurora?.update(t, this.nightF * this.auroraK);
     this.shoreU.shoreTime.value = t;
+    this.shafts.update(t, this.sunDir, this.elevation, this.nightF, this.storm);
     // Shadow rig: tight frustum near the ground (sharper), wider when high; origin snapped to shadow texels
     // so shadows stay put instead of shimmering as the plane moves.
     const ext = THREE.MathUtils.clamp(100 + Math.max(0, focus.y - 20) * 0.9, 110, 240);
@@ -1217,6 +1231,7 @@ export class World {
     });
     this.vcMat.dispose();
     this.contact.dispose();
+    this.shafts.dispose();
     this.vcMatPlain.dispose();
     this.foliageMat.dispose();
     this.windowMat.dispose();

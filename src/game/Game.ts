@@ -23,6 +23,7 @@ import { FX } from "./fx";
 import { Atmosphere } from "./atmosphere";
 import { War, type WarHud, type WarInput } from "./war";
 import { Realm } from "./realms";
+import { setDetailQuality, updateDetail } from "./detail";
 import { makePlaneKit, type PlaneKit } from "./models";
 import {
   REALMS, TIMES, WEATHERS, loadLocalProfile, planeStats, pullProfile, saveProfile, DEFENSES, ROCKETS, PLANE_UPGRADES,
@@ -330,8 +331,14 @@ export class Game {
         powerPreference: "high-performance",
       });
     this.renderer.shadowMap.enabled = true;
-    this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    this.renderer.shadowMap.type = THREE.PCFShadowMap; // PCFSoft was removed from three; PCF already uses a 5-tap Vogel disk + per-pixel rotation
     this.renderer.toneMapping = THREE.NeutralToneMapping;
+    // ?tone=aces|agx|neutral lets us compare operators on a real GPU without a rebuild
+    {
+      const tm = new URLSearchParams(location.search).get("tone");
+      if (tm === "aces") this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
+      else if (tm === "agx") this.renderer.toneMapping = THREE.AgXToneMapping;
+    }
     this.renderer.toneMappingExposure = 1.0;
     this.scene.add(this.particles.points);
     this.world = new World(this.scene, this.particles);
@@ -674,6 +681,9 @@ export class Game {
           : Math.min(window.devicePixelRatio, 2);
     this.renderer.setPixelRatio(touchDetected() ? Math.min(pr, 1.5) : pr);
     this.post.configure(s.quality, touchDetected());
+    setDetailQuality(s.quality, touchDetected());
+    this.world.contact.setEnabled(s.quality !== "low");
+    this.world.shafts?.setTier(s.quality === "low" ? 0 : s.quality === "medium" ? 0.7 : 1);
     this.post.setGlow(s.glow ?? "soft");
     glowState.k = (s.glow ?? "soft") === "off" ? 0 : s.glow === "bloom" ? 0.55 : 1;
     this.world.grass?.setEnabled(s.quality !== "low");
@@ -686,6 +696,8 @@ export class Game {
       this.world.sun.shadow.map?.dispose();
       this.world.sun.shadow.map = null;
     }
+    // keep the penumbra roughly the same width in the world whatever the map size (radius is in texels)
+    this.world.sun.shadow.radius = size >= 4096 ? 4 : size <= 1024 ? 1.6 : 2.5;
     // planar water reflection: off on low and on phones unless quality is high
     const reflOn = s.quality !== "low" && (!touchDetected() || s.quality === "high");
     this.world.setReflection(reflOn, s.quality === "high" ? 0.55 : 0.38, s.quality === "high" || touchDetected() ? 0 : 1);
@@ -1106,8 +1118,15 @@ export class Game {
       const w = this.world;
       const e = w.elevation;
       const golden = Math.max(0, 1 - Math.abs(e - 0.12) / 0.2);
-      this.renderer.toneMappingExposure = 0.95 + 0.1 * (1 - w.nightF);
+      // exposure: bright day stays crisp, golden hour a touch richer, night lifted slightly so shadows keep detail,
+      // storms a touch darker for mood (Neutral tone mapping keeps the palette; this only moves the whole curve)
+      this.renderer.toneMappingExposure = 1.02 + 0.03 * (1 - w.nightF) + 0.04 * golden - 0.05 * Math.min(1, Math.max(0, (1 - this.atmos.visibility) * 1.3));
+      this.post.setSpeed(this.mode === "play" && !this.paused && this.activity !== "road" ? clamp((this.flight.speed - 36) / 22, 0, 1) : 0);
       this.post.setMood(w.nightF, golden, Math.min(1, Math.max(0, (1 - this.atmos.visibility) * 1.3)));
+      updateDetail(this.t, Math.max(0, 1 - w.nightF * 1.1) * Math.min(1, 0.35 + e * 2.2), Math.min(1, Math.max(0, (1 - this.atmos.visibility) * 1.3)));
+      // overcast / storm light is diffuse: shadows fade out instead of staying razor sharp under a grey sky
+      this.world.sun.shadow.intensity = 1 - 0.55 * Math.min(1, Math.max(0, (1 - this.atmos.visibility) * 1.3));
+      this.world.storm = Math.min(1, Math.max(0, (1 - this.atmos.visibility) * 1.3));
     }
     this.post.render(dt);
     if (this.shotReq) this.takeShot();

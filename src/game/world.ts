@@ -9,6 +9,9 @@ import { buildFestival, findFestSite, type FestSite } from "./festival";
 import { setConeOpacity, softCone } from "./lightcone";
 import { buildWaterfall, findFallSite, type FallSite } from "./waterfall";
 import { createPlaneModel } from "./planeModel";
+import { makeWorldMaterial, makeFoliageMaterial, seaU } from "./detail";
+import { SunShafts } from "./shafts";
+import { ContactShadows } from "./contact";
 import { TAU, clamp, fbm, hash2, lerp, mulberry32, pick, smoothstep, vnoise } from "./noise";
 import {
   FLAT_H, LIGHTHOUSE_ISLE, LUCKY_CAT, PALM_ISLE, PASTURE, PLAZA_R, RING_R, ROADS, RUNWAY,
@@ -93,7 +96,14 @@ export class World {
   hemi: THREE.HemisphereLight;
   windowMat: THREE.MeshLambertMaterial;
   wind = new THREE.Vector2(3.5, 1.2);
-  private vcMat = new THREE.MeshLambertMaterial({ vertexColors: true });
+  private vcMat = makeWorldMaterial();
+  /** plain material for parts that move (world-space noise would swim on them) */
+  private vcMatPlain = new THREE.MeshLambertMaterial({ vertexColors: true });
+  private foliageMat = makeFoliageMaterial();
+  readonly contact = new ContactShadows();
+  shafts!: SunShafts;
+  /** 0..1 overcast/storm amount, written by Game each frame */
+  storm = 0;
   private stat = new Chunked(500, 0.05);
   private glow = new Chunked(500, 0);
   private trees = new Chunked(400, 0.08);
@@ -167,7 +177,7 @@ export class World {
     this.buildLandmarks();
     this.buildFarm();
     buildScenery({ material: this.vcMat, group: this.group, anim: this.anim, night: () => this.nightF, addCollider: (x, z, r, top) => this.hash.add({ x, z, r, top, soft: false }) });
-    if (this.festSite) buildFestival(this.festSite, { group: this.group, anim: this.anim, night: () => this.nightF, vcMat: this.vcMat, addCollider: (x, z, r, top) => this.hash.add({ x, z, r, top, soft: false }), dispose: this.ownDisposables });
+    if (this.festSite) buildFestival(this.festSite, { group: this.group, anim: this.anim, night: () => this.nightF, vcMat: this.vcMatPlain, addCollider: (x, z, r, top) => this.hash.add({ x, z, r, top, soft: false }), dispose: this.ownDisposables });
     this.fallSite = buildWaterfall({ group: this.group, anim: this.anim, night: () => this.nightF, tree: (x, z, s, k) => this.tree(x, z, s, k), blocked: (x, z) => this.nearRoad(x, z, 10), dispose: this.ownDisposables }, preFall);
     progress(0.92, "Polishing the pixels…");
     await tick();
@@ -175,7 +185,8 @@ export class World {
     if (roadMesh) { roadMesh.receiveShadow = true; this.group.add(roadMesh); }
     this.stat.buildInto(this.group, this.vcMat, true);
     this.glow.buildInto(this.group, this.windowMat, false);
-    this.trees.buildInto(this.group, this.vcMat, true);
+    this.trees.buildInto(this.group, this.foliageMat, true);
+    this.contact.build(this.group);
     this.grass = new Grass(this.group, (x, z) => this.nearRoad(x, z, 7) || (!!this.festSite && Math.hypot(x - this.festSite.x, z - this.festSite.z) < 60));
     this.setTimeOfDay(this.tod);
   }
@@ -216,6 +227,17 @@ export class World {
         this.terrainColor(hs[k], vn[k * 3 + 1], x, z, c, c2);
         const jit = 0.97 + hash2(x * 0.23, z * 0.31) * 0.06;
         vc[k * 3] = c.r * jit; vc[k * 3 + 1] = c.g * jit; vc[k * 3 + 2] = c.b * jit;
+      }
+    // cavity AO: ground that sits lower than its surroundings (gullies, rock folds, valley floors) is darkened a touch,
+    // ridges stay clean. Baked into the vertex colours = free at runtime, identical on every quality tier.
+    for (let j = 3; j <= SEG - 3; j++)
+      for (let i = 3; i <= SEG - 3; i++) {
+        const k = j * W + i;
+        if (hs[k] < 2.4) continue;
+        const ring = (hs[k - 3] + hs[k + 3] + hs[k - 3 * W] + hs[k + 3 * W]) * 0.25;
+        const lap = ring - hs[k];
+        const ao = 1 - clamp(lap * 0.03, 0, 0.2) + clamp(-lap * 0.006, 0, 0.04);
+        vc[k * 3] *= ao; vc[k * 3 + 1] *= ao; vc[k * 3 + 2] *= ao;
       }
     let o = 0;
     const put = (i0: number, j0: number, i1: number, j1: number, i2: number, j2: number) => {
@@ -287,10 +309,11 @@ export class World {
       shader.uniforms.reflectTex = this.reflU.reflectTex;
       shader.uniforms.reflectMat = this.reflU.reflectMat;
       shader.uniforms.reflectK = this.reflU.reflectK;
+      shader.uniforms.seaStorm = seaU.uStorm;
       shader.vertexShader = "varying vec3 waterWorld; varying vec4 reflUv; uniform mat4 reflectMat;\n" + shader.vertexShader.replace(
         "#include <worldpos_vertex>", "#include <worldpos_vertex>\nwaterWorld=(modelMatrix*vec4(transformed,1.0)).xyz; reflUv=reflectMat*vec4(waterWorld,1.0);"
       );
-      shader.fragmentShader = "varying vec3 waterWorld; varying vec4 reflUv; uniform vec3 skyTop, skyRim, sunDirection; uniform sampler2D reflectTex; uniform float reflectK; uniform sampler2D shoreTex; uniform float shoreTime;\n" +
+      shader.fragmentShader = "varying vec3 waterWorld; varying vec4 reflUv; uniform vec3 skyTop, skyRim, sunDirection; uniform sampler2D reflectTex; uniform float reflectK; uniform float seaStorm; uniform sampler2D shoreTex; uniform float shoreTime;\n" +
         shader.fragmentShader.replace("#include <opaque_fragment>", `
           vec3 viewRay = normalize(waterWorld-cameraPosition);
           vec3 faceNormal = normalize(cross(dFdx(waterWorld),dFdy(waterWorld)));
@@ -301,10 +324,17 @@ export class World {
           reflection += vec3(.52,.70,1.0)*pow(max(dot(ray,-sunDirection),0.0),190.0)*smoothstep(.02,.12,-sunDirection.y);
           if (reflectK > 0.5) {
             // real scene reflection, wobbled by the facet normal so the low-poly swell breaks it up
-            vec2 wob = faceNormal.xz * 0.055 * reflUv.w;
-            vec3 mirror = texture2DProj(reflectTex, vec4(reflUv.xy + wob, reflUv.zw)).rgb;
-            float fade = 1.0 - smoothstep(900.0, 2600.0, length(waterWorld.xz - cameraPosition.xz));
-            reflection = mix(reflection, mirror, 0.92 * fade);
+            float camD = length(waterWorld.xz - cameraPosition.xz);
+            vec2 wob = faceNormal.xz * (0.055 + seaStorm * 0.11) * reflUv.w;
+            vec2 ruv = reflUv.xy + wob;
+            // distance + storm blur: the mirror softens far away and when the sea is rough (3 taps, no extra pass)
+            float bl = (smoothstep(150.0, 1100.0, camD) * 0.012 + seaStorm * 0.014) * reflUv.w;
+            vec3 mirror = texture2DProj(reflectTex, vec4(ruv, reflUv.zw)).rgb;
+            if (bl > 0.0006) {
+              mirror = mirror * 0.5 + 0.25 * (texture2DProj(reflectTex, vec4(ruv + vec2(bl, bl * 0.6), reflUv.zw)).rgb + texture2DProj(reflectTex, vec4(ruv - vec2(bl, bl * 0.6), reflUv.zw)).rgb);
+            }
+            float fade = 1.0 - smoothstep(900.0, 2600.0, camD);
+            reflection = mix(reflection, mirror, 0.92 * fade * (1.0 - seaStorm * 0.45));
             outgoingLight = mix(outgoingLight,reflection,.16+.62*fresnel);
           } else {
             outgoingLight = mix(outgoingLight,reflection,.08+.43*fresnel);
@@ -373,6 +403,7 @@ export class World {
     this.sunMesh.add(halo, halo2);
     this.moonMesh = new THREE.Mesh(new THREE.SphereGeometry(65, 12, 10), new THREE.MeshBasicMaterial({ color: 0xe6edff, fog: false }));
     this.sky.add(this.sunMesh, this.moonMesh);
+    this.shafts = new SunShafts(this.sky);
     const sp = new Float32Array(900 * 3);
     for (let i = 0; i < 900; i++) {
       const th = Math.random() * TAU, ph = Math.acos(Math.random() * 0.98 + 0.02);
@@ -539,11 +570,19 @@ export class World {
     b.pop();
   }
 
+  /** record a contact-AO decal unless the ground is too steep for a flat quad */
+  private contactAt(x: number, z: number, y: number, r: number, rz = r, rot = 0) {
+    const sl = Math.abs(groundAt(x + 3, z) - groundAt(x - 3, z)) / 6 + Math.abs(groundAt(x, z + 3) - groundAt(x, z - 3)) / 6;
+    if (sl > 0.3) return;
+    this.contact.add(x, y + sl * r * 0.5, z, r, rz, rot);
+  }
+
   private tree(x: number, z: number, s: number, kind: "round" | "pine" | "palm", collide = true) {
     if (this.festSite && Math.hypot(x - this.festSite.x, z - this.festSite.z) < 56) return;
     const b = this.trees.at(x, z);
     const y = groundAt(x, z);
     const rng = this.rng;
+    this.contactAt(x, z, y, (kind === "pine" ? 2.7 : kind === "palm" ? 1.6 : 2.3) * s);
     if (kind === "pine") {
       b.cyl(0.5 * s, 3 * s, 0x7a5232, x, y, z, 6);
       const c = rng() < 0.5 ? 0x2f7d4a : 0x3b8f52;
@@ -606,6 +645,7 @@ export class World {
     if (style === 1) { W = 8; D = 8; H = 9; RH = 4; }
     if (style === 2) { W = 14; D = 8; H = 5; RH = 3.8; }
     if (style === 3) { W = 8; D = 8; H = 7; RH = 6.5; }
+    this.contactAt(x, z, FLAT_H, W * 0.5 + 2.4, D * 0.5 + 2.4, ry);
     b.push(x, FLAT_H, z, ry); g.push(x, FLAT_H, z, ry);
     b.box(W, H, D, wall, 0, 0, 0);
     b.box(W + 0.3, 0.5, D + 0.3, 0xcfc6b4, 0, 0, 0);
@@ -879,7 +919,7 @@ export class World {
       const sb = new GeoBuilder();
       sb.add(P.cone8, 0xff7a1a, 1.8, 0, 0, { rz: -Math.PI / 2, sx: 1.5, sy: 3.6, sz: 1.5 });
       sb.add(P.cyl8, 0xffffff, 1.2, 0, 0, { rz: Math.PI / 2, sx: 1.1, sy: 0.5, sz: 1.1 });
-      const m = sb.build(this.vcMat, false)!;
+      const m = sb.build(this.vcMatPlain, false)!;
       pivotG.add(m);
       this.group.add(pivotG);
       this.anim.push((_dt, t) => {
@@ -1001,7 +1041,7 @@ export class World {
       pb.cyl(1.4, 6, W, 0, 0, 0, 8);
       pb.ico(2.0, W, 0, 6.4, 0, 1);
       pb.ico(0.7, 0xf29bb0, 0, 6.4, 1.6, 0);
-      pivotArm.add(pb.build(this.vcMat, true)!);
+      pivotArm.add(pb.build(this.vcMatPlain, true)!);
       pw.add(pivotArm);
       this.group.add(pw);
       this.anim.push((_dt, t) => { pivotArm.rotation.z = -0.25 + Math.sin(t * 2.6) * 0.35; });
@@ -1066,7 +1106,7 @@ export class World {
         bb.boxC(0.6, 18, 0.4, 0x7a4a2b, 0, 0, 0, { rz: a });
         bb.boxC(3.4, 14, 0.15, 0xffffff, Math.cos(a) * 0 + Math.cos(a + Math.PI / 2) * -2.3 * -1, 0, 0.1, { rz: a });
       }
-      hub.add(bb.build(this.vcMat, true)!);
+      hub.add(bb.build(this.vcMatPlain, true)!);
       this.group.add(hub);
       this.anim.push((dt) => { hub.rotation.z += dt * 0.6; });
     }
@@ -1078,6 +1118,7 @@ export class World {
     else this.setTimeOfDay(this.tod);
     this.sky.position.copy(cam);this.aurora?.update(t, this.nightF * this.auroraK);
     this.shoreU.shoreTime.value = t;
+    this.shafts.update(t, this.sunDir, this.elevation, this.nightF, this.storm);
     // Shadow rig: tight frustum near the ground (sharper), wider when high; origin snapped to shadow texels
     // so shadows stay put instead of shimmering as the plane moves.
     const ext = THREE.MathUtils.clamp(100 + Math.max(0, focus.y - 20) * 0.9, 110, 240);
@@ -1189,6 +1230,10 @@ export class World {
       if (m.geometry) m.geometry.dispose();
     });
     this.vcMat.dispose();
+    this.contact.dispose();
+    this.shafts.dispose();
+    this.vcMatPlain.dispose();
+    this.foliageMat.dispose();
     this.windowMat.dispose();
     this.scene.remove(this.group, this.hemi, this.sun, this.sun.target);
   }

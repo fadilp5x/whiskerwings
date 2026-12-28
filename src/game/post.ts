@@ -16,6 +16,8 @@ export class Post {
   private quality: "low" | "medium" | "high" = "medium";
   private glowMode: GlowMode = "soft";
   private composer: EffectComposer | null = null;
+  private streaks: HTMLDivElement;
+  private reduceMotion = typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches;
 
   constructor(
     private renderer: THREE.WebGLRenderer,
@@ -34,6 +36,23 @@ export class Post {
     } as CSSStyleDeclaration);
     const parent = renderer.domElement.parentElement ?? document.body;
     parent.appendChild(this.el);
+    // speed streaks: faint radial lines that only live at the screen edge (centre, plane, rings and HUD stay clean)
+    this.streaks = document.createElement("div");
+    this.streaks.setAttribute("aria-hidden", "true");
+    const line = (period: number, w: number, a: number) =>
+      `repeating-conic-gradient(from ${period * 0.37}deg at 50% 52%, rgba(255,255,255,0) 0deg, rgba(255,255,255,${a}) ${w}deg, rgba(255,255,255,0) ${w * 2}deg, rgba(255,255,255,0) ${period}deg)`;
+    Object.assign(this.streaks.style, {
+      position: "fixed",
+      inset: "0",
+      pointerEvents: "none",
+      zIndex: "1",
+      opacity: "0",
+      mixBlendMode: "screen",
+      background: `${line(4.7, 0.35, 0.55)}, ${line(7.3, 0.25, 0.4)}, ${line(3.1, 0.2, 0.3)}`,
+      WebkitMaskImage: "radial-gradient(ellipse at 50% 52%, transparent 46%, rgba(0,0,0,0.55) 72%, black 100%)",
+      maskImage: "radial-gradient(ellipse at 50% 52%, transparent 46%, rgba(0,0,0,0.55) 72%, black 100%)",
+    } as unknown as CSSStyleDeclaration);
+    parent.appendChild(this.streaks);
   }
 
   configure(quality: "low" | "medium" | "high", _touch: boolean) {
@@ -52,6 +71,15 @@ export class Post {
       this.el.dataset.bg = bg;
       this.el.style.background = bg;
     }
+  }
+
+  /** 0..1 airspeed excitement; invisible at scenic speeds, gentle in a dive/boost, never on Low or with reduced motion */
+  setSpeed(k: number) {
+    const on = this.quality !== "low" && !this.reduceMotion;
+    const v = on ? Math.min(0.2, k * 0.2) : 0;
+    const cur = parseFloat(this.streaks.style.opacity || "0");
+    const next = cur + (v - cur) * 0.12; // ease so it never pops
+    this.streaks.style.opacity = next < 0.004 ? "0" : next.toFixed(3);
   }
 
   setGlow(m: GlowMode) {
